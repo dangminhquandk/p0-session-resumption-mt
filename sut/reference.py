@@ -1,4 +1,4 @@
-"""Independent pure-function reference model for Workflow A (08-09/12 milestone)."""
+"""Independent pure-function reference models for Workflows A and B."""
 
 from __future__ import annotations
 
@@ -56,3 +56,77 @@ def reference_workflow_a(input_data: dict[str, Any]) -> dict[str, Any]:
         "nonce": "",
         "unordered_tags": [f"step_{s}" for s in completed],
     }
+
+
+def reference_workflow_b(input_data: dict[str, Any]) -> dict[str, Any]:
+    """Compute expected raw observation for Workflow B directly from TPC-C order rules."""
+    s1 = _lookup_step(input_data, 1)
+    s2 = _lookup_step(input_data, 2)
+    seed_src = input_data.get("seed_state", input_data)
+
+    customer_id = str(s1.get("customer_id", ""))
+    warehouse_id = str(s1.get("warehouse_id", ""))
+    items = [
+        {
+            "item_id": str(it["item_id"]),
+            "qty": int(it["qty"]),
+            "unit_price": float(it["unit_price"]),
+        }
+        for it in s2.get("items", [])
+    ]
+    total_amount = round(sum(it["qty"] * it["unit_price"] for it in items), 2)
+
+    initial_balance = float(input_data.get("initial_balance", s1.get("balance", 10000.0)))
+    for cust in seed_src.get("customers", []):
+        if str(cust["customer_id"]) == customer_id:
+            initial_balance = float(cust.get("balance", 10000.0))
+            break
+    expected_balance = round(initial_balance - total_amount, 2)
+
+    qty_by_item: dict[str, int] = {}
+    for it in items:
+        qty_by_item[it["item_id"]] = qty_by_item.get(it["item_id"], 0) + it["qty"]
+
+    inventory_stock: dict[str, int] = {}
+    for inv in seed_src.get("inventory", []):
+        if str(inv["warehouse_id"]) == warehouse_id:
+            iid = str(inv["item_id"])
+            inventory_stock[iid] = int(inv.get("stock", 100)) - qty_by_item.get(iid, 0)
+    for it in items:
+        iid = it["item_id"]
+        if iid not in inventory_stock:
+            base_stock = int(it.get("initial_stock", it.get("stock", 100)))
+            inventory_stock[iid] = base_stock - qty_by_item[iid]
+
+    sorted_stock = {iid: inventory_stock[iid] for iid in sorted(inventory_stock)}
+
+    return {
+        "final_order": {
+            "customer_id": customer_id,
+            "warehouse_id": warehouse_id,
+            "items": items,
+            "total_amount": total_amount,
+            "confirmed": True,
+            "owner": str(input_data["user_id"]),
+        },
+        "current_step": 4,
+        "ledger_count": 1,
+        "customer_balance": expected_balance,
+        "inventory_stock": sorted_stock,
+        "order_id": "ord_ref_0001",
+        "invoice_no": "inv_ref_0001",
+        "ledger_entry_ids": ["led_ref_0001"],
+        "timestamps": [],
+        "session_token": "",
+        "nonce": "",
+        "unordered_tags": ["step_1", "step_2", "step_3", "step_4"],
+    }
+
+
+def reference_observe(workflow_id: str, input_data: dict[str, Any]) -> dict[str, Any]:
+    """Dispatch reference observation computation for workflow ``A`` or ``B``."""
+    if workflow_id == "A":
+        return reference_workflow_a(input_data)
+    if workflow_id == "B":
+        return reference_workflow_b(input_data)
+    raise ValueError(f"Unsupported workflow_id: {workflow_id!r}")

@@ -10,6 +10,8 @@ from typing import Any, Iterable
 
 import yaml
 
+from gen.cuts import validate_cuts_against_config
+
 RUNS_CSV_COLUMNS: tuple[str, ...] = (
     "exp",
     "workflow",
@@ -29,21 +31,6 @@ RUNS_CSV_COLUMNS: tuple[str, ...] = (
     "norm_level",
     "noise_level",
 )
-
-_EXPECTED_WORKFLOW_CUTS: dict[str, dict[int, str]] = {
-    "A": {
-        1: "start",
-        2: "middle",
-        3: "middle",
-        4: "pre-effect",
-        5: "post-commit",
-    },
-    "B": {
-        1: "start",
-        2: "pre-effect",
-        3: "post-commit",
-    },
-}
 
 
 @dataclass(frozen=True)
@@ -154,23 +141,7 @@ def validate_config(path: Path) -> dict[str, Any]:
     if not isinstance(workflows, dict) or "A" not in workflows or "B" not in workflows:
         raise ValueError(f"Config {path} must define workflows 'A' and 'B'")
 
-    for wf_id, expected_map in _EXPECTED_WORKFLOW_CUTS.items():
-        raw_classes = workflows[wf_id].get("cut_classes", {})
-        parsed = {int(k): str(v) for k, v in raw_classes.items()}
-        if parsed != expected_map:
-            raise ValueError(
-                f"Config workflows.{wf_id}.cut_classes mismatch: expected {expected_map}, got {parsed}"
-            )
-
-    if (
-        int(workflows["A"].get("valid_cuts_without_dependents", -1)) != 4
-        or int(workflows["A"].get("valid_cuts_with_dependents", -1)) != 5
-    ):
-        raise ValueError("Config workflows.A must specify valid_cuts_without_dependents=4 and valid_cuts_with_dependents=5")
-
-    if int(workflows["B"].get("valid_cuts", -1)) != 3:
-        raise ValueError("Config workflows.B must specify valid_cuts=3")
-
+    validate_cuts_against_config(cfg)
     return cfg
 
 
