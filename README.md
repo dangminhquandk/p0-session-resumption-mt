@@ -1,19 +1,18 @@
 # P0 — Kiểm thử Biến hình cho Phục hồi Phiên trên Quy trình Số
 
-Kho lưu trữ cho mốc bàn giao **06/12 – 11/12/2026** theo kịch bản nghiên cứu **P0** (*Metamorphic Testing for Session Resumption in Multi-Step Digital Workflows*).
+**P0** (*Metamorphic Testing for Session Resumption in Multi-Step Digital Workflows*).
 
 ---
 
-## 1. Tiến độ theo Lịch trình (06/12 – 11/12/2026)
+## 1. Tiến độ theo Lịch trình (06/12 – 25/12/2026)
 
 | Mốc ngày | Hạng mục công việc | Sản phẩm / Kiểm tra | Trạng thái |
 | :--- | :--- | :--- | :--- |
-| **06–07/12** | Chốt đặc tả Mục 1; dựng cấu trúc thư mục, `Makefile`, cấu hình draft `configs/default.yaml`, schema 17 cột `data/runs.csv` và CLI khung `e1`–`e4`. | [Đặc tả 2 trang (PDF)](docs/SPEC_Section1.pdf), [Markdown](docs/SPEC_Section1.md), repo khởi tạo | Hoàn thành |
+| **06–07/12** | Chốt đặc tả Mục 1; dựng cấu trúc thư mục, `Makefile`, cấu hình draft `configs/default.yaml`, schema 17 cột `data/runs.csv` và CLI khung `e1`–`e4`. | [Đặc tả 2 trang (PDF)](docs/SPEC_Section1.pdf), repo khởi tạo | Hoàn thành |
 | **08–09/12** | Cài đặt đồng hồ giả `FakeClock`, giao diện `WorkflowSUT`, mô hình tham chiếu độc lập, SUT **Workflow A** (hồ sơ 5 bước) và kiểm thử đơn vị. | `sut/workflow_a.py`, `sut/reference.py`, `tests/test_workflow_a.py` | Hoàn thành |
 | **10–11/12** | Cài đặt **Workflow B** (đơn hàng TPC-C) với **sổ cái SQLite**, chuẩn hóa `N0–N3`, bộ sinh điểm cắt/đầu vào và kiểm tra **MR1** trên bản đúng của cả A và B. | `sut/workflow_b.py`, `sut/sqlite_ledger.py`, `mr/relations.py` (`MR1`), `make mr1` | Hoàn thành |
 
-> Các hạng mục từ **12/12 – 25/12/2026** (`MR2–MR4`, lemma lũy đẳng, E1 đầy đủ, bộ đột biến `mut/`, baselines `base/`, đóng băng `configs/freeze.yaml`, E2–E4 và bản bài báo CCIS 8 trang) chưa đến hạn và sẽ được bổ sung ở các mốc tiếp theo.
-
+> Các hạng mục từ **12/12 – 25/12/2026** (`MR2–MR4`, lemma lũy đẳng, E1 đầy đủ, bộ đột biến `mut/`, baselines `base/`, đóng băng `configs/freeze.yaml`, E2–E4 và bản bài báo)
 ---
 
 ## 2. Cấu trúc Thư mục
@@ -31,7 +30,7 @@ Kho lưu trữ cho mốc bàn giao **06/12 – 11/12/2026** theo kịch bản ng
 
 ---
 
-## 3. Hướng dẫn Cài đặt & Kiểm chứng Tái lập
+## 3. Hướng dẫn Cài đặt & Kiểm chứng
 
 ```bash
 python3 -m venv .venv
