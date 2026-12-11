@@ -4,6 +4,15 @@
 
 ---
 
+## Tài liệu Đọc & Báo cáo
+
+Em gửi kèm hai tài liệu chính trong thư mục `docs/` để thầy theo dõi thiết kế và luồng thực thi:
+
+1. **[Đặc tả Kỹ thuật Mục 1 (`SPEC_Section1.pdf`)](docs/SPEC_Section1.pdf)**: Chốt hai quy trình mẫu (Workflow A, B), tập điểm cắt hợp lệ, chuẩn hóa `N0–N3`, bộ quan hệ biến hình và schema 17 cột `data/runs.csv`.
+2. **[Báo cáo Kỹ thuật E1 (`E1_Bao_cao_Nop.pdf`)](docs/E1_Bao_cao_Nop.pdf)** *(bản nguồn [Markdown](docs/E1_Bao_cao_Nop.md))*: Giải trình chi tiết mô hình toán học của trạng thái biên $B_k = (I, D, P, R)$, kiến trúc mô phỏng Python (`SubmissionStore`, `SQLiteLedger`) và phân tích từng bước trên 4 kịch bản thực thi mẫu.
+
+---
+
 ## 1. Tiến độ theo Lịch trình (06/12 – 25/12/2026)
 
 | Mốc ngày | Hạng mục công việc | Sản phẩm / Kiểm tra | Trạng thái |
@@ -17,7 +26,7 @@
 
 ## 2. Cấu trúc Thư mục
 
-* `docs/` — Đặc tả kỹ thuật Mục 1 (`SPEC_Section1.pdf`).
+* `docs/` — Đặc tả kỹ thuật Mục 1 (`SPEC_Section1.pdf`) và báo cáo kỹ thuật E1 (`E1_Bao_cao_Nop.pdf`, `E1_Bao_cao_Nop.md`).
 * `configs/` — Cấu hình tham số khởi tạo (`default.yaml`).
 * `sut/` — Đồng hồ giả (`clock.py`), giao diện cơ sở (`base.py`), mô hình tham chiếu (`reference.py`), `WorkflowA` + `SubmissionStore` (`workflow_a.py`), `SQLiteLedger` (`sqlite_ledger.py`), `WorkflowB` (`workflow_b.py`).
 * `gen/` — Bộ sinh đầu vào tất định (`inputs.py`) và bộ liệt kê điểm cắt hợp lệ (`cuts.py`).

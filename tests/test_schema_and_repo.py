@@ -90,11 +90,9 @@ def test_no_wall_clock_or_global_random_in_sut_mr_gen() -> None:
 
 
 def test_docs_have_no_personal_absolute_paths() -> None:
-    """Verify README and SPEC docs use relative paths without personal machine directories."""
-    for md_path in (
-        PROJECT_ROOT / "README.md",
-        PROJECT_ROOT / "docs" / "SPEC_Section1.md",
-    ):
+    """Verify README and docs markdown files use relative paths without personal directories."""
+    md_paths = [PROJECT_ROOT / "README.md", *sorted((PROJECT_ROOT / "docs").glob("*.md"))]
+    for md_path in md_paths:
         text = md_path.read_text(encoding="utf-8")
         assert "/Users/" not in text, f"Found hardcoded /Users/ path in {md_path}"
 
