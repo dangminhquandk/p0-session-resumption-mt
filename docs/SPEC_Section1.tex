@@ -1,0 +1,138 @@
+\documentclass[10pt,a4paper]{article}
+
+\usepackage[margin=1.45cm,top=1.35cm,bottom=1.35cm]{geometry}
+\usepackage{fontspec}
+\setmainfont{Times New Roman}
+\setsansfont{Arial}
+\setmonofont[Scale=0.86]{Courier New}
+
+\usepackage{booktabs}
+\usepackage{tabularx}
+\usepackage{array}
+\usepackage{amsmath,amssymb}
+\usepackage{xcolor}
+\usepackage{microtype}
+
+\definecolor{accent}{HTML}{1B4F72}
+\newcommand{\specsec}[1]{%
+  \vspace{6pt}%
+  {\noindent\large\bfseries\color{accent}#1\par}%
+  \vspace{2pt}%
+  {\color{accent}\hrule height 0.7pt}%
+  \vspace{4pt}%
+}
+
+\newenvironment{tightlist}{%
+  \begin{list}{$\bullet$}{%
+    \setlength{\leftmargin}{1.2em}%
+    \setlength{\itemsep}{1.5pt}%
+    \setlength{\parsep}{0pt}%
+    \setlength{\topsep}{2pt}%
+    \setlength{\partopsep}{0pt}%
+  }%
+}{\end{list}}
+
+\setlength{\parindent}{0pt}
+\setlength{\parskip}{2.5pt}
+\pagestyle{empty}
+
+\begin{document}
+
+\begin{center}
+{\LARGE\bfseries\color{accent} Đặc tả Kỹ thuật Mục 1 — P0: Kiểm thử Biến hình cho Phục hồi Phiên}\\[3pt]
+{\small Tài liệu chốt đặc tả 2 trang (mốc 06--07/12/2026) $\cdot$ Phục vụ bài báo 8 trang template CCIS}
+\end{center}
+\vspace{-2pt}
+
+\specsec{1.1 Công cụ, Cấu trúc Thư mục và Quy tắc Tái lập}
+
+\begin{tabularx}{\textwidth}{@{}>{\bfseries}p{3.2cm}X@{}}
+\toprule
+Hạng mục & Quy ước đặc tả dùng chung \\
+\midrule
+Ngôn ngữ \& Thư viện & Python 3.11+ (một tiến trình); SQLite cho sổ cái giao dịch (Workflow B); \texttt{pandas}, \texttt{scipy} cho kiểm định thống kê (Wilcoxon, $A_{12}$, Holm, Wilson); \texttt{PyYAML}, \texttt{pytest}. \\
+Cấu trúc thư mục & \texttt{sut/} (SUT, mô hình tham chiếu, \texttt{FakeClock}, \texttt{SQLiteLedger}); \texttt{mr/} (chuẩn hóa, MR); \texttt{gen/} (điểm cắt, bộ sinh đầu vào); \texttt{mut/} (đột biến); \texttt{base/} (baseline B1--B4); \texttt{exp/} (script \texttt{e1.py}--\texttt{e4.py}, \texttt{schema.py}); \texttt{data/}, \texttt{figs/}, \texttt{tables/}, \texttt{configs/}, \texttt{docs/}, \texttt{tests/}. \\
+Schema \texttt{data/runs.csv} & 17 cột cố định: \texttt{exp}, \texttt{workflow}, \texttt{mutant\_id} (rỗng nếu bản đúng), \texttt{config}, \texttt{strategy}, \texttt{seed}, \texttt{schedule\_id}, \texttt{cut\_k}, \texttt{cut\_class}, \texttt{n\_interrupts}, \texttt{killed} (0/1), \texttt{mr\_violated}, \texttt{diff\_fields}, \texttt{runs\_to\_kill}, \texttt{time\_ms}, \texttt{norm\_level}, \texttt{noise\_level}. \\
+Quy tắc tái lập & Một lệnh \texttt{make e1} \ldots \texttt{make e4}; mọi điểm ngẫu nhiên dùng \texttt{random.Random(seed)} ghi trong \texttt{configs/default.yaml} (đóng băng vào \texttt{configs/freeze.yaml} ngày 18/12); không đọc giờ hệ thống trực tiếp (dùng đồng hồ giả \texttt{FakeClock}). \\
+\bottomrule
+\end{tabularx}
+
+\specsec{1.2 Workflow, Điểm cắt, Quan sát (\texttt{Obs}) và Chuẩn hóa}
+
+\renewcommand{\arraystretch}{1.15}
+\begin{tabularx}{\textwidth}{@{}>{\bfseries}p{2.85cm}XX@{}}
+\toprule
+Tiêu chí & Workflow A: Hồ sơ 5 bước & Workflow B: Đơn hàng (theo TPC-C) \\
+\midrule
+Các bước & 1. Thông tin cá nhân; 2. Hộ gia đình (\textit{chỉ hỏi nếu} \texttt{has\_dependents = true}); 3. Tệp đính kèm; 4. Khai báo; 5. Nộp. & 1. Chọn khách hàng và kho; 2. Thêm dòng hàng; 3. Thanh toán (\textit{có tác động: ghi sổ cái, trừ số dư}); 4. Xác nhận. \\
+Trạng thái phiên & Trường dữ liệu, \texttt{file\_hash}, trạng thái bước, \texttt{user\_id}, \texttt{device\_id}, \texttt{op\_id}. & Dòng hàng, tổng tiền, trạng thái thanh toán, \texttt{user\_id}, \texttt{device\_id}, \texttt{op\_id}. \\
+Tác động ngoài & Bản ghi nộp hồ sơ (duy nhất 1 lần mỗi \texttt{op\_id}). & Bút toán sổ cái SQLite, số dư khách, tồn kho (1 lần mỗi \texttt{op\_id}). \\
+\texttt{Obs} sau chuẩn hóa & Bản ghi hồ sơ cuối (trường, \texttt{file\_hash}, \texttt{owner}), bước hiện tại, số bản ghi nộp. & Đơn cuối, số bút toán sổ cái, số dư khách, tồn kho, \texttt{owner}. \\
+Lớp điểm cắt & \texttt{start}: sau bước 1; \texttt{middle}: sau bước 2 hoặc 3; \texttt{pre-effect}: ngay trước bước 5; \texttt{post-commit}: sau nộp. & \texttt{start}: sau bước 1; \texttt{pre-effect}: sau bước 2 (trước thanh toán); \texttt{post-commit}: sau thanh toán. \\
+Số điểm cắt hợp lệ & \textbf{4} (\texttt{has\_dependents=false}) hoặc \textbf{5} (\texttt{true}). & \textbf{3}. \\
+Chuẩn hóa \texttt{N0--N3} & \multicolumn{2}{p{\dimexpr\textwidth-2.85cm-2\tabcolsep\relax}@{}}{\texttt{N0}: thô; \texttt{N1}: bỏ dấu thời gian; \texttt{N2}: \texttt{N1} + thay ID tự sinh (\texttt{id\_0}, \ldots) và \texttt{invoice\_no} (\texttt{inv\_0}, \ldots); \texttt{N3}: \texttt{N2} + bỏ \texttt{nonce}/\texttt{session\_token} + sắp xếp tập không có thứ tự.} \\
+\bottomrule
+\end{tabularx}
+
+\vfill
+\begin{flushright}
+\small\textit{Trang 1 / 2 — Chốt đặc tả Mục 1}
+\end{flushright}
+\newpage
+
+\specsec{1.3 Tập biên $B_k$ và Bộ Quan hệ Biến hình (\texttt{MR1--MR4})}
+
+\textbf{Cấu trúc tập biên $B_k$:} Gồm 4 thành phần bật/tắt độc lập bằng cờ cấu hình \texttt{(use\_I, use\_D, use\_P, use\_R)}:
+\begin{tightlist}
+  \item \textbf{(I) Identity:} \texttt{user\_id}, \texttt{device\_id}, \texttt{session\_id} (ràng buộc quyền sở hữu phiên).
+  \item \textbf{(D) Data:} dữ liệu nhập theo từng bước (trường hồ sơ, \texttt{file\_hash} ở A; dòng hàng, tổng tiền ở B).
+  \item \textbf{(P) Progress:} \texttt{current\_step}, \texttt{completed\_steps}, biến điều khiển rẽ nhánh (\texttt{has\_dependents}).
+  \item \textbf{(R) Receipt:} \texttt{op\_id} và cờ biên lai \texttt{effect\_committed} chống trùng lặp tác động ngoài.
+\end{tightlist}
+
+\textbf{Các quan hệ biến hình (Metamorphic Relations):}
+\begin{tightlist}
+  \item \textbf{MR1 (Tương đương đơn cắt):} Với mọi điểm cắt hợp lệ $k$, $\mathrm{Norm}(\mathrm{Obs}(\mathrm{Resume}_k(x))) = \mathrm{Norm}(\mathrm{Obs}(W(x)))$.
+  \item \textbf{MR2 (Gián đoạn lặp):} Gián đoạn và phục hồi 2 hoặc 3 lần liên tiếp tại các điểm cắt khác nhau cho \texttt{Obs} tương đương $W(x)$. \textit{Điều kiện tiên quyết:} Kiểm chứng riêng \textbf{Lemma lũy đẳng} của $\mathrm{Restore} \circ \mathrm{Save}$ trên bản đúng trước khi dùng \texttt{MR2}.
+  \item \textbf{MR3 (Cách ly danh tính \& thiết bị):} Phục hồi trên thiết bị khác của \textbf{cùng \texttt{user\_id}} cho \texttt{Obs} như $W(x)$; phục hồi từ \textbf{\texttt{user\_id} khác} bắt buộc bị từ chối.
+  \item \textbf{MR4 (Gửi lại lũy đẳng):} Sau phục hồi, gửi lại yêu cầu với cùng \texttt{op\_id} không làm tăng tác động nghiệp vụ ngoài.
+  \item \textbf{MR5 (Tùy chọn):} Đổi thứ tự phục hồi hai thành phần biên độc lập vẫn bảo toàn \texttt{Obs}.
+\end{tightlist}
+
+\specsec{1.4 Danh mục Mutant (30 sinh tự động + 6 mẫu lỗi thực) và Lọc Tương đương}
+
+\renewcommand{\arraystretch}{1.12}
+\begin{tabularx}{\textwidth}{@{}>{\bfseries\raggedright\arraybackslash}p{3.05cm}X>{\bfseries\raggedright\arraybackslash}p{2.45cm}@{}}
+\toprule
+Lớp lỗi & Toán tử đột biến (mã hiệu) & MR kỳ vọng bắt \\
+\midrule
+Mất dữ liệu & \texttt{M01} bỏ trường khỏi \texttt{Save} (3 biến thể: bước 1, bước 2, tệp); \texttt{M02} cắt siêu dữ liệu tệp; \texttt{M03} bỏ kết quả bước (dòng hàng). & MR1, MR2 \\
+Danh tính & \texttt{M04} \texttt{Restore} gắn phiên sai \texttt{user\_id}; \texttt{M05} sinh lại \texttt{op\_id} khi \texttt{Restore}; \texttt{M06} bỏ kiểm tra thiết bị/phiên. & MR1, MR3, MR4 \\
+Sai bước & \texttt{M07} phục hồi lệch $k-1$; \texttt{M08} lệch $k+1$; \texttt{M09} về bước đầu; \texttt{M10} bỏ kiểm tra bước sau \texttt{Restore}. & MR1, MR2 \\
+Trùng lặp & \texttt{M11} chạy lại bước có tác động sau \texttt{Restore}; \texttt{M12} API không dedupe theo \texttt{op\_id}; \texttt{M13} \texttt{Save} lặp thêm dòng hàng. & MR4 \\
+Phụ thuộc, kết nối & \texttt{M14} mất tham chiếu dòng hàng--đơn; \texttt{M15} phục hồi sai thứ tự hỏng tham chiếu; \texttt{M16} bản ghi mồ côi. & MR1, MR5 \\
+Điều khiển & \texttt{M17} bỏ \texttt{has\_dependents} (trường chỉ dùng để rẽ nhánh). & MR1 \\
+Phiên bản, nguyên tử & \texttt{M18} nhận snapshot schema cũ; \texttt{M19} lưu nửa chừng; \texttt{M20} phiên hết hạn vẫn nhận; \texttt{M21} nháp cũ ghi đè mới. & MR1, MR2 \\
+Mẫu lỗi thực (6 mẫu) & \texttt{P01} mất trạng thái view kiểu Android; \texttt{P02} trùng tác động sau commit; \texttt{P03} sai schema; \texttt{P04} mất tệp khi xoay màn hình; \texttt{P05} gửi lại sau timeout; \texttt{P06} resume lặp tạo hai phiên. & MR1--MR4 \\
+\bottomrule
+\end{tabularx}
+
+\textbf{Kiểm soát mutant tương đương:} Chạy 50 đầu vào ngẫu nhiên đối chiếu bản vàng; nếu không tạo sai lệch \texttt{Obs}, xét tay và loại bỏ nếu tương đương thật. Mọi mutant giữ lại bắt buộc có ít nhất 1 chứng cứ sai lệch.
+
+\specsec{1.5 Hợp đồng Giao diện \texttt{WorkflowSUT} (\texttt{sut/} $\leftrightarrow$ \texttt{mr/}, \texttt{base/})}
+
+Mọi lớp cài đặt Workflow A và B (bản đúng và mutant) tuân thủ bộ phương thức lõi sau:
+\begin{tightlist}
+  \item \texttt{run\_step(step\_idx, payload, op\_id=None) -> dict}: thực thi một bước quy trình qua \texttt{FakeClock}.
+  \item \texttt{get\_next\_step() -> int | None}, \texttt{finalize\_resumed\_session()}, \texttt{replay\_effect(op\_id=None)}: điều hướng bước sau khi phục hồi và mô phỏng gửi lại yêu cầu có tác động (\texttt{MR4}).
+  \item \texttt{save(cut\_k, flags=(True,True,True,True)) -> dict}: tuần tự hóa tập biên $B_k$ cô lập tham chiếu JSON; bổ sung \texttt{save\_all\_structural()} và \texttt{save\_all()} phục vụ đo kích thước ở E1.
+  \item \texttt{restore(snapshot, user\_id, device\_id) -> bool}: nạp lại trạng thái biên; trả \texttt{False} nếu từ chối danh tính.
+  \item \texttt{observe() -> dict} và \texttt{observe\_surface\_ui() -> dict}: đọc trạng thái bền vững sau commit và trạng thái bề mặt RAM (cho baseline \texttt{B2}).
+\end{tightlist}
+
+\vfill
+\begin{flushright}
+\small\textit{Trang 2 / 2 — Chốt đặc tả Mục 1}
+\end{flushright}
+
+\end{document}

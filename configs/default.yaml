@@ -1,0 +1,40 @@
+# P0 Default Configuration (Draft — to be frozen into configs/freeze.yaml on 2026-12-18)
+
+base_seed: 20261207
+e1_random_inputs_per_workflow: 5
+e2_screening_inputs: 50
+e2_max_runs_per_mutant: 300
+e3_budget_per_mutant: 300
+e3_checkpoints: [10, 25, 50, 100, 300]
+e3_seeds: [101, 202, 303, 404, 505]
+e4_schedules_per_cell: 200
+
+workflows:
+  A:
+    name: "five_step_application"
+    valid_cuts_without_dependents: 4
+    valid_cuts_with_dependents: 5
+    cut_classes:
+      1: "start"
+      2: "middle"
+      3: "middle"
+      4: "pre-effect"
+      5: "post-commit"
+  B:
+    name: "tpcc_order_entry"
+    valid_cuts: 3
+    cut_classes:
+      1: "start"
+      2: "pre-effect"
+      3: "post-commit"
+
+normalization_levels: ["N0", "N1", "N2", "N3"]
+noise_levels: ["Z0", "Z1", "Z2"]
+default_norm_level: "N3"
+default_noise_level: "Z0"
+
+statistics:
+  a12_threshold: 0.64
+  a12_trend_threshold: 0.56
+  correction: "holm"
+  dld_false_alarm_reference: 0.104
