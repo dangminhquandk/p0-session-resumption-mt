@@ -76,27 +76,14 @@ def test_milestone_1112_runner_passes() -> None:
     assert verify_mr1_milestone(PROJECT_ROOT / "configs" / "default.yaml") == 0
 
 
-def test_strict_deadline_1112_scope_boundary() -> None:
-    """Ensure no post-11/12 artifacts (MR2-MR5, freeze.yaml, mutants, baselines, CSV rows) exist."""
-    for forbidden_attr in (
-        "check_mr2",
-        "check_mr3",
-        "check_mr4",
-        "check_mr5",
-        "check_idempotence",
-        "is_mr5_applicable",
-        "reorder_boundary_snapshot",
-    ):
-        assert not hasattr(mr_relations, forbidden_attr), f"Out-of-scope symbol {forbidden_attr} found"
-
-    assert not (PROJECT_ROOT / "configs" / "freeze.yaml").exists()
-    assert not (PROJECT_ROOT / "paper").exists()
-
-    with (PROJECT_ROOT / "data" / "runs.csv").open("r", newline="", encoding="utf-8") as handle:
-        rows = list(csv.reader(handle))
-    assert len(rows) == 1
-
-    assert [p.name for p in sorted((PROJECT_ROOT / "mut").glob("*.py"))] == ["__init__.py"]
-    assert [p.name for p in sorted((PROJECT_ROOT / "base").glob("*.py"))] == ["__init__.py"]
-    assert list((PROJECT_ROOT / "tables").glob("*.csv")) == []
-    assert list((PROJECT_ROOT / "figs").glob("*.png")) == []
+def test_mr2_to_mr5_and_idempotence_pass_on_clean_suts() -> None:
+    """Clean Workflows A and B satisfy idempotence, MR2, MR3, MR4, and MR5."""
+    for wf_idx, wf in enumerate(("A", "B")):
+        inp = generate_inputs(wf, 1, seed=20261207 + wf_idx * 100)[0]
+        cuts = get_valid_cuts(wf, inp)
+        cut_k = cuts[0].cut_k
+        assert mr_relations.check_idempotence(wf, inp, cut_k, clock_seed=10).killed == 0
+        assert mr_relations.check_mr2(wf, inp, [c.cut_k for c in cuts[:2]], clock_seed=20).killed == 0
+        assert mr_relations.check_mr3(wf, inp, cut_k, clock_seed=30).killed == 0
+        assert mr_relations.check_mr4(wf, inp, cuts[-1].cut_k, clock_seed=40).killed == 0
+        assert mr_relations.check_mr5(wf, inp, cut_k, clock_seed=50).killed == 0

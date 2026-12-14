@@ -1,11 +1,18 @@
-"""MR1 (single-cut equivalence) checker for the 10-11/12/2026 milestone."""
+"""Metamorphic relations (MR1-MR5) and idempotence checkers for session resumption."""
 
 from __future__ import annotations
 
 from dataclasses import dataclass
+import json
 from typing import Any, Callable
 
-from gen.cuts import execute_prefix_steps, get_step_payload, steps_for_input
+from gen.cuts import (
+    execute_prefix_steps,
+    get_step_payload,
+    get_valid_cuts,
+    steps_for_input,
+    total_steps_for_input,
+)
 from mr.normalize import diff_normalized_obs, normalize_obs
 from sut.base import BoundaryFlags, WorkflowSUT
 from sut.clock import FakeClock
@@ -16,7 +23,7 @@ SessionFactory = Callable[[str, Any, FakeClock, str, str, int], WorkflowSUT]
 
 @dataclass
 class CheckResult:
-    """Outcome of a single MR1 check."""
+    """Outcome of a single metamorphic relation or idempotence check."""
 
     killed: int
     mr_violated: str
@@ -70,6 +77,23 @@ def _run_remaining_steps(
             return f"get_next_step() returned invalid step {next_step!r}"
         sut_post.run_step(next_step, payload)
     return None
+
+
+def _compare_snapshots_idempotence(
+    snap1: dict[str, Any],
+    snap2: dict[str, Any],
+    norm_level: str,
+) -> list[str]:
+    norm1 = normalize_obs(snap1, norm_level)
+    norm2 = normalize_obs(snap2, norm_level)
+    components = ("I", "D", "P", "R")
+    if any(comp in norm1 or comp in norm2 for comp in components):
+        diffs: list[str] = []
+        for comp in components:
+            if norm1.get(comp) != norm2.get(comp):
+                diffs.append(f"idempotence_{comp}")
+        return diffs
+    return [f"idempotence_{field}" for field in diff_normalized_obs(norm1, norm2)]
 
 
 def run_continuous(
@@ -196,6 +220,592 @@ def check_mr1(
             save_all_bytes=save_all_bytes,
             structural_bytes=structural_bytes,
             details=f"MR1 passed at cut_k={cut_k}",
+        )
+    finally:
+        _close_backend(backend)
+
+
+def check_idempotence(
+    workflow_id: str,
+    input_data: dict[str, Any],
+    cut_k: int,
+    norm_level: str = "N3",
+    clock_seed: int = 0,
+    backend_factory: BackendFactory | None = None,
+    session_factory: SessionFactory | None = None,
+) -> CheckResult:
+    """Lemma check: Save(Restore(Save(k))) preserves (I, D, P, R) and final Obs == W(x)."""
+    bf, sf = _resolve_factories(backend_factory, session_factory)
+    obs_w, m = run_continuous(
+        workflow_id,
+        input_data,
+        clock_seed=clock_seed,
+        backend_factory=bf,
+        session_factory=sf,
+    )
+
+    clock = _make_clock(clock_seed)
+    backend = bf(workflow_id, input_data, clock)
+    try:
+        user_id = input_data["user_id"]
+        device_id = input_data["device_id"]
+
+        sut_pre = sf(workflow_id, backend, clock, user_id, device_id, 0)
+        j = execute_prefix_steps(sut_pre, input_data, cut_k)
+        s1 = sut_pre.save(cut_k)
+        bk_bytes = WorkflowSUT.serialized_size_bytes(s1)
+        save_all_bytes = WorkflowSUT.serialized_size_bytes(sut_pre.save_all())
+        structural_bytes = WorkflowSUT.serialized_size_bytes(sut_pre.save_all_structural())
+
+        sut_r1 = sf(workflow_id, backend, clock, user_id, device_id, 1)
+        if not sut_r1.restore(s1, user_id, device_id):
+            return CheckResult(
+                killed=1,
+                mr_violated="IDEMPOTENCE",
+                diff_fields=["restore_rejected"],
+                bk_bytes=bk_bytes,
+                save_all_bytes=save_all_bytes,
+                structural_bytes=structural_bytes,
+                details=f"r1 restore rejected at cut_k={cut_k}",
+            )
+        s2 = sut_r1.save(cut_k)
+
+        sut_r2 = sf(workflow_id, backend, clock, user_id, device_id, 2)
+        if not sut_r2.restore(s2, user_id, device_id):
+            return CheckResult(
+                killed=1,
+                mr_violated="IDEMPOTENCE",
+                diff_fields=["restore_rejected"],
+                bk_bytes=bk_bytes,
+                save_all_bytes=save_all_bytes,
+                structural_bytes=structural_bytes,
+                details=f"r2 restore rejected at cut_k={cut_k}",
+            )
+
+        step_err = _run_remaining_steps(sut_r2, input_data, m - j)
+        if step_err is not None:
+            return CheckResult(
+                killed=1,
+                mr_violated="IDEMPOTENCE",
+                diff_fields=["invalid_next_step"],
+                bk_bytes=bk_bytes,
+                save_all_bytes=save_all_bytes,
+                structural_bytes=structural_bytes,
+                details=step_err,
+            )
+        sut_r2.finalize_resumed_session()
+
+        snap_diffs = _compare_snapshots_idempotence(s1, s2, norm_level)
+        norm_w = normalize_obs(obs_w, norm_level)
+        norm_r2 = normalize_obs(sut_r2.observe(), norm_level)
+        obs_diffs = diff_normalized_obs(norm_w, norm_r2)
+        all_diffs = sorted(set(snap_diffs + obs_diffs))
+
+        if all_diffs:
+            return CheckResult(
+                killed=1,
+                mr_violated="IDEMPOTENCE",
+                diff_fields=all_diffs,
+                bk_bytes=bk_bytes,
+                save_all_bytes=save_all_bytes,
+                structural_bytes=structural_bytes,
+                details=f"Idempotence failed at cut_k={cut_k}: {all_diffs}",
+            )
+        return CheckResult(
+            killed=0,
+            mr_violated="",
+            diff_fields=[],
+            bk_bytes=bk_bytes,
+            save_all_bytes=save_all_bytes,
+            structural_bytes=structural_bytes,
+            details=f"Idempotence passed at cut_k={cut_k}",
+        )
+    finally:
+        _close_backend(backend)
+
+
+def check_mr2(
+    workflow_id: str,
+    input_data: dict[str, Any],
+    cut_chain: list[int],
+    flags: BoundaryFlags = (True, True, True, True),
+    norm_level: str = "N3",
+    clock_seed: int = 0,
+    backend_factory: BackendFactory | None = None,
+    session_factory: SessionFactory | None = None,
+) -> CheckResult:
+    """MR2: Repeated sequential pause-save-restore across ``cut_chain`` (including 0-cut base case) preserves Obs."""
+    bf, sf = _resolve_factories(backend_factory, session_factory)
+    if not cut_chain:
+        obs_w, _ = run_continuous(
+            workflow_id,
+            input_data,
+            clock_seed=clock_seed,
+            backend_factory=bf,
+            session_factory=sf,
+        )
+        obs_0, _ = run_continuous(
+            workflow_id,
+            input_data,
+            clock_seed=clock_seed,
+            backend_factory=bf,
+            session_factory=sf,
+        )
+        diffs = diff_normalized_obs(
+            normalize_obs(obs_w, norm_level),
+            normalize_obs(obs_0, norm_level),
+        )
+        return CheckResult(
+            killed=1 if diffs else 0,
+            mr_violated="MR2" if diffs else "",
+            diff_fields=diffs,
+            bk_bytes=0,
+            save_all_bytes=0,
+            structural_bytes=0,
+            details="MR2 0-interruption base case",
+        )
+
+    if cut_chain != sorted(cut_chain):
+        raise ValueError(f"cut_chain must be sorted non-decreasing, got {cut_chain!r}")
+
+    valid_cut_set = {cp.cut_k for cp in get_valid_cuts(workflow_id, input_data)}
+    invalid_cuts = [k for k in cut_chain if k not in valid_cut_set]
+    if invalid_cuts:
+        raise ValueError(
+            f"Invalid cut(s) {invalid_cuts!r} in cut_chain={cut_chain!r} for workflow={workflow_id!r}; "
+            f"valid={sorted(valid_cut_set)}"
+        )
+
+    obs_w, m = run_continuous(
+        workflow_id,
+        input_data,
+        clock_seed=clock_seed,
+        backend_factory=bf,
+        session_factory=sf,
+    )
+
+    clock = _make_clock(clock_seed)
+    backend = bf(workflow_id, input_data, clock)
+    try:
+        user_id = input_data["user_id"]
+        device_id = input_data["device_id"]
+        valid_steps = steps_for_input(workflow_id, input_data)
+
+        sut_curr = sf(workflow_id, backend, clock, user_id, device_id, 0)
+        executed_count = 0
+        bk_bytes = 0
+        save_all_bytes = 0
+        structural_bytes = 0
+
+        for idx, cut_k in enumerate(cut_chain):
+            target_j = len([s for s in valid_steps if s <= cut_k])
+            delta = target_j - executed_count
+            if idx == 0:
+                executed_count = execute_prefix_steps(sut_curr, input_data, cut_k)
+            else:
+                step_err = _run_remaining_steps(sut_curr, input_data, delta)
+                if step_err is not None:
+                    return CheckResult(
+                        killed=1,
+                        mr_violated="MR2",
+                        diff_fields=["invalid_next_step"],
+                        bk_bytes=bk_bytes,
+                        save_all_bytes=save_all_bytes,
+                        structural_bytes=structural_bytes,
+                        details=step_err,
+                    )
+                executed_count = target_j
+
+            snap = sut_curr.save(cut_k, flags)
+            bk_bytes = WorkflowSUT.serialized_size_bytes(snap)
+            save_all_bytes = WorkflowSUT.serialized_size_bytes(sut_curr.save_all())
+            structural_bytes = WorkflowSUT.serialized_size_bytes(sut_curr.save_all_structural())
+
+            sut_next = sf(workflow_id, backend, clock, user_id, device_id, idx + 1)
+            if not sut_next.restore(snap, user_id, device_id):
+                return CheckResult(
+                    killed=1,
+                    mr_violated="MR2",
+                    diff_fields=["restore_rejected"],
+                    bk_bytes=bk_bytes,
+                    save_all_bytes=save_all_bytes,
+                    structural_bytes=structural_bytes,
+                    details=f"MR2 restore rejected at cut_k={cut_k} (chain index {idx})",
+                )
+            sut_curr = sut_next
+
+        step_err = _run_remaining_steps(sut_curr, input_data, m - executed_count)
+        if step_err is not None:
+            return CheckResult(
+                killed=1,
+                mr_violated="MR2",
+                diff_fields=["invalid_next_step"],
+                bk_bytes=bk_bytes,
+                save_all_bytes=save_all_bytes,
+                structural_bytes=structural_bytes,
+                details=step_err,
+            )
+        sut_curr.finalize_resumed_session()
+
+        norm_w = normalize_obs(obs_w, norm_level)
+        norm_post = normalize_obs(sut_curr.observe(), norm_level)
+        diffs = diff_normalized_obs(norm_w, norm_post)
+        if diffs:
+            return CheckResult(
+                killed=1,
+                mr_violated="MR2",
+                diff_fields=diffs,
+                bk_bytes=bk_bytes,
+                save_all_bytes=save_all_bytes,
+                structural_bytes=structural_bytes,
+                details=f"MR2 mismatch on cut_chain={cut_chain}: {diffs}",
+            )
+        return CheckResult(
+            killed=0,
+            mr_violated="",
+            diff_fields=[],
+            bk_bytes=bk_bytes,
+            save_all_bytes=save_all_bytes,
+            structural_bytes=structural_bytes,
+            details=f"MR2 passed on cut_chain={cut_chain}",
+        )
+    finally:
+        _close_backend(backend)
+
+
+def check_mr3(
+    workflow_id: str,
+    input_data: dict[str, Any],
+    cut_k: int,
+    flags: BoundaryFlags = (True, True, True, True),
+    norm_level: str = "N3",
+    clock_seed: int = 0,
+    backend_factory: BackendFactory | None = None,
+    session_factory: SessionFactory | None = None,
+) -> CheckResult:
+    """MR3: Same-user alt_device_id succeeds; different other_user_id must be rejected."""
+    bf, sf = _resolve_factories(backend_factory, session_factory)
+    obs_w, m = run_continuous(
+        workflow_id,
+        input_data,
+        clock_seed=clock_seed,
+        backend_factory=bf,
+        session_factory=sf,
+    )
+
+    # (a) Same user on alt_device_id must succeed and yield equivalent Obs.
+    clock_a = _make_clock(clock_seed)
+    backend_a = bf(workflow_id, input_data, clock_a)
+    try:
+        sut_pre_a = sf(
+            workflow_id,
+            backend_a,
+            clock_a,
+            input_data["user_id"],
+            input_data["device_id"],
+            0,
+        )
+        j = execute_prefix_steps(sut_pre_a, input_data, cut_k)
+        snap_a = sut_pre_a.save(cut_k, flags)
+        bk_bytes = WorkflowSUT.serialized_size_bytes(snap_a)
+        save_all_bytes = WorkflowSUT.serialized_size_bytes(sut_pre_a.save_all())
+        structural_bytes = WorkflowSUT.serialized_size_bytes(sut_pre_a.save_all_structural())
+
+        sut_post_a = sf(
+            workflow_id,
+            backend_a,
+            clock_a,
+            input_data["user_id"],
+            input_data["alt_device_id"],
+            1,
+        )
+        if not sut_post_a.restore(snap_a, input_data["user_id"], input_data["alt_device_id"]):
+            return CheckResult(
+                killed=1,
+                mr_violated="MR3",
+                diff_fields=["alt_device_restore_rejected"],
+                bk_bytes=bk_bytes,
+                save_all_bytes=save_all_bytes,
+                structural_bytes=structural_bytes,
+                details=f"MR3 same-user alt_device_id restore rejected at cut_k={cut_k}",
+            )
+
+        step_err = _run_remaining_steps(sut_post_a, input_data, m - j)
+        if step_err is not None:
+            return CheckResult(
+                killed=1,
+                mr_violated="MR3",
+                diff_fields=["invalid_next_step"],
+                bk_bytes=bk_bytes,
+                save_all_bytes=save_all_bytes,
+                structural_bytes=structural_bytes,
+                details=step_err,
+            )
+        sut_post_a.finalize_resumed_session()
+
+        norm_w = normalize_obs(obs_w, norm_level)
+        norm_a = normalize_obs(sut_post_a.observe(), norm_level)
+        diffs_a = diff_normalized_obs(norm_w, norm_a)
+        if diffs_a:
+            return CheckResult(
+                killed=1,
+                mr_violated="MR3",
+                diff_fields=diffs_a,
+                bk_bytes=bk_bytes,
+                save_all_bytes=save_all_bytes,
+                structural_bytes=structural_bytes,
+                details=f"MR3 cross-device obs mismatch at cut_k={cut_k}: {diffs_a}",
+            )
+    finally:
+        _close_backend(backend_a)
+
+    # (b) Different user on other_device_id must be rejected.
+    clock_b = _make_clock(clock_seed)
+    backend_b = bf(workflow_id, input_data, clock_b)
+    try:
+        sut_pre_b = sf(
+            workflow_id,
+            backend_b,
+            clock_b,
+            input_data["user_id"],
+            input_data["device_id"],
+            0,
+        )
+        execute_prefix_steps(sut_pre_b, input_data, cut_k)
+        snap_b = sut_pre_b.save(cut_k, flags)
+        sut_post_b = sf(
+            workflow_id,
+            backend_b,
+            clock_b,
+            input_data["other_user_id"],
+            input_data["other_device_id"],
+            1,
+        )
+        try:
+            accepted_b = sut_post_b.restore(
+                snap_b,
+                input_data["other_user_id"],
+                input_data["other_device_id"],
+            )
+        except PermissionError:
+            accepted_b = False
+
+        if accepted_b:
+            return CheckResult(
+                killed=1,
+                mr_violated="MR3",
+                diff_fields=["cross_user_restore_allowed"],
+                bk_bytes=bk_bytes,
+                save_all_bytes=save_all_bytes,
+                structural_bytes=structural_bytes,
+                details=f"MR3 cross-user restore allowed for {input_data['other_user_id']} at cut_k={cut_k}",
+            )
+
+        return CheckResult(
+            killed=0,
+            mr_violated="",
+            diff_fields=[],
+            bk_bytes=bk_bytes,
+            save_all_bytes=save_all_bytes,
+            structural_bytes=structural_bytes,
+            details=f"MR3 passed at cut_k={cut_k}",
+        )
+    finally:
+        _close_backend(backend_b)
+
+
+def check_mr4(
+    workflow_id: str,
+    input_data: dict[str, Any],
+    cut_k: int,
+    flags: BoundaryFlags = (True, True, True, True),
+    norm_level: str = "N3",
+    clock_seed: int = 0,
+    backend_factory: BackendFactory | None = None,
+    session_factory: SessionFactory | None = None,
+) -> CheckResult:
+    """MR4: Replaying effect-bearing request with resumed op_id must not duplicate effects."""
+    bf, sf = _resolve_factories(backend_factory, session_factory)
+    obs_w, m = run_continuous(
+        workflow_id,
+        input_data,
+        clock_seed=clock_seed,
+        backend_factory=bf,
+        session_factory=sf,
+    )
+
+    clock = _make_clock(clock_seed)
+    backend = bf(workflow_id, input_data, clock)
+    try:
+        user_id = input_data["user_id"]
+        device_id = input_data["device_id"]
+
+        sut_pre = sf(workflow_id, backend, clock, user_id, device_id, 0)
+        j = execute_prefix_steps(sut_pre, input_data, cut_k)
+        snap = sut_pre.save(cut_k, flags)
+        bk_bytes = WorkflowSUT.serialized_size_bytes(snap)
+        save_all_bytes = WorkflowSUT.serialized_size_bytes(sut_pre.save_all())
+        structural_bytes = WorkflowSUT.serialized_size_bytes(sut_pre.save_all_structural())
+
+        sut_post = sf(workflow_id, backend, clock, user_id, device_id, 1)
+        if not sut_post.restore(snap, user_id, device_id):
+            return CheckResult(
+                killed=1,
+                mr_violated="MR4",
+                diff_fields=["restore_rejected"],
+                bk_bytes=bk_bytes,
+                save_all_bytes=save_all_bytes,
+                structural_bytes=structural_bytes,
+                details=f"MR4 restore rejected valid user at cut_k={cut_k}",
+            )
+
+        step_err = _run_remaining_steps(sut_post, input_data, m - j)
+        if step_err is not None:
+            return CheckResult(
+                killed=1,
+                mr_violated="MR4",
+                diff_fields=["invalid_next_step"],
+                bk_bytes=bk_bytes,
+                save_all_bytes=save_all_bytes,
+                structural_bytes=structural_bytes,
+                details=step_err,
+            )
+        sut_post.finalize_resumed_session()
+        sut_post.replay_effect()
+
+        norm_w = normalize_obs(obs_w, norm_level)
+        norm_post = normalize_obs(sut_post.observe(), norm_level)
+        diffs = diff_normalized_obs(norm_w, norm_post)
+        if diffs:
+            return CheckResult(
+                killed=1,
+                mr_violated="MR4",
+                diff_fields=diffs,
+                bk_bytes=bk_bytes,
+                save_all_bytes=save_all_bytes,
+                structural_bytes=structural_bytes,
+                details=f"MR4 replay_effect caused divergence at cut_k={cut_k}: {diffs}",
+            )
+        return CheckResult(
+            killed=0,
+            mr_violated="",
+            diff_fields=[],
+            bk_bytes=bk_bytes,
+            save_all_bytes=save_all_bytes,
+            structural_bytes=structural_bytes,
+            details=f"MR4 passed at cut_k={cut_k}",
+        )
+    finally:
+        _close_backend(backend)
+
+
+def is_mr5_applicable(flags: BoundaryFlags = (True, True, True, True)) -> bool:
+    """MR5 applies when at least two independent boundary components in (I, D, P, R) are present."""
+    return sum(1 for flag in flags if flag) >= 2
+
+
+def reorder_boundary_snapshot(
+    snapshot: dict[str, Any],
+    component_order: tuple[str, ...] = ("R", "P", "I", "D"),
+) -> dict[str, Any]:
+    """Permute boundary component key order and reverse nested dict keys across JSON roundtrip."""
+    reordered: dict[str, Any] = {}
+    ordered_keys = [k for k in component_order if k in snapshot]
+    remaining_keys = [k for k in reversed(list(snapshot.keys())) if k not in ordered_keys]
+    for key in ordered_keys + remaining_keys:
+        val = snapshot[key]
+        if isinstance(val, dict):
+            reordered[key] = {sk: val[sk] for sk in reversed(list(val.keys()))}
+        else:
+            reordered[key] = val
+    return json.loads(json.dumps(reordered, sort_keys=False))
+
+
+def check_mr5(
+    workflow_id: str,
+    input_data: dict[str, Any],
+    cut_k: int,
+    flags: BoundaryFlags = (True, True, True, True),
+    norm_level: str = "N3",
+    clock_seed: int = 0,
+    component_order: tuple[str, ...] = ("R", "P", "I", "D"),
+    backend_factory: BackendFactory | None = None,
+    session_factory: SessionFactory | None = None,
+) -> CheckResult:
+    """MR5: Reordering independent boundary components on Restore preserves Obs == W(x)."""
+    if not is_mr5_applicable(flags):
+        raise ValueError(
+            f"MR5 precondition violated: requires >= 2 enabled boundary components, got flags={flags!r}"
+        )
+    bf, sf = _resolve_factories(backend_factory, session_factory)
+    obs_w, m = run_continuous(
+        workflow_id,
+        input_data,
+        clock_seed=clock_seed,
+        backend_factory=bf,
+        session_factory=sf,
+    )
+
+    clock = _make_clock(clock_seed)
+    backend = bf(workflow_id, input_data, clock)
+    try:
+        user_id = input_data["user_id"]
+        device_id = input_data["device_id"]
+
+        sut_pre = sf(workflow_id, backend, clock, user_id, device_id, 0)
+        j = execute_prefix_steps(sut_pre, input_data, cut_k)
+        snap = sut_pre.save(cut_k, flags)
+        bk_bytes = WorkflowSUT.serialized_size_bytes(snap)
+        save_all_bytes = WorkflowSUT.serialized_size_bytes(sut_pre.save_all())
+        structural_bytes = WorkflowSUT.serialized_size_bytes(sut_pre.save_all_structural())
+
+        perm_snap = reorder_boundary_snapshot(snap, component_order=component_order)
+        sut_post = sf(workflow_id, backend, clock, user_id, device_id, 1)
+        if not sut_post.restore(perm_snap, user_id, device_id):
+            return CheckResult(
+                killed=1,
+                mr_violated="MR5",
+                diff_fields=["restore_rejected"],
+                bk_bytes=bk_bytes,
+                save_all_bytes=save_all_bytes,
+                structural_bytes=structural_bytes,
+                details=f"MR5 restore rejected valid user at cut_k={cut_k}",
+            )
+
+        step_err = _run_remaining_steps(sut_post, input_data, m - j)
+        if step_err is not None:
+            return CheckResult(
+                killed=1,
+                mr_violated="MR5",
+                diff_fields=["invalid_next_step"],
+                bk_bytes=bk_bytes,
+                save_all_bytes=save_all_bytes,
+                structural_bytes=structural_bytes,
+                details=step_err,
+            )
+        sut_post.finalize_resumed_session()
+
+        norm_w = normalize_obs(obs_w, norm_level)
+        norm_post = normalize_obs(sut_post.observe(), norm_level)
+        diffs = diff_normalized_obs(norm_w, norm_post)
+        if diffs:
+            return CheckResult(
+                killed=1,
+                mr_violated="MR5",
+                diff_fields=diffs,
+                bk_bytes=bk_bytes,
+                save_all_bytes=save_all_bytes,
+                structural_bytes=structural_bytes,
+                details=f"MR5 component reordering mismatch at cut_k={cut_k}: {diffs}",
+            )
+        return CheckResult(
+            killed=0,
+            mr_violated="",
+            diff_fields=[],
+            bk_bytes=bk_bytes,
+            save_all_bytes=save_all_bytes,
+            structural_bytes=structural_bytes,
+            details=f"MR5 passed at cut_k={cut_k}",
         )
     finally:
         _close_backend(backend)
