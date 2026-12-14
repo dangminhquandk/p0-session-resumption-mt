@@ -22,14 +22,15 @@ PROJECT_ROOT = Path(__file__).resolve().parent.parent
 
 
 def test_runs_csv_header_only_and_17_columns() -> None:
-    """data/runs.csv must have the exact 17-column header and zero premature experiment rows."""
+    """data/runs.csv must have the exact 17-column header and valid 17-column rows."""
     runs_path = PROJECT_ROOT / "data" / "runs.csv"
     validate_runs_csv_header(runs_path)
     with runs_path.open("r", newline="", encoding="utf-8") as handle:
         rows = list(csv.reader(handle))
-    assert len(rows) == 1
+    assert len(rows) >= 1
     assert tuple(rows[0]) == RUNS_CSV_COLUMNS
     assert len(RUNS_CSV_COLUMNS) == 17
+    assert all(len(row) == 17 for row in rows)
 
 
 def test_run_record_serialization_and_invariants(tmp_path: Path) -> None:
@@ -98,8 +99,8 @@ def test_docs_have_no_personal_absolute_paths() -> None:
 
 
 def test_day1_experiment_scaffolds_run_cleanly() -> None:
-    """Day-1 scaffold CLIs exp.e1..exp.e4 validate config/CSV and exit 0."""
-    for mod in ("exp.e1", "exp.e2", "exp.e3", "exp.e4"):
+    """Pending experiment scaffold CLIs exp.e2..exp.e4 validate config/CSV and exit 0."""
+    for mod in ("exp.e2", "exp.e3", "exp.e4"):
         proc = subprocess.run(
             [sys.executable, "-m", mod, "--config", "configs/default.yaml", "--out", "data/runs.csv"],
             cwd=PROJECT_ROOT,

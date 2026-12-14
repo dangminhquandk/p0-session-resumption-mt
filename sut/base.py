@@ -16,6 +16,14 @@ CONFIG_TO_FLAGS: dict[str, BoundaryFlags] = {
     "-R": (True, True, True, False),
 }
 
+FAULT_CLASS_BY_CONFIG: dict[str, str] = {
+    "full": "none",
+    "-I": "identity_loss",
+    "-D": "data_loss",
+    "-P": "step_error",
+    "-R": "duplicate_effect",
+}
+
 
 class WorkflowSUT(ABC):
     """Abstract base class for multi-step stateful workflow SUTs (A and B)."""
@@ -36,7 +44,7 @@ class WorkflowSUT(ABC):
 
     @abstractmethod
     def replay_effect(self, op_id: str | None = None) -> dict[str, Any]:
-        """Replay an effect-bearing request with given or current op_id."""
+        """Replay an effect-bearing request (e.g. post-commit retry) with given or current op_id."""
 
     @abstractmethod
     def save(self, cut_k: int, flags: BoundaryFlags = (True, True, True, True)) -> dict[str, Any]:
@@ -60,7 +68,7 @@ class WorkflowSUT(ABC):
 
     @abstractmethod
     def observe_surface_ui(self) -> dict[str, Any]:
-        """Return client-side surface UI state (current visible fields and step index)."""
+        """Return client-side surface UI state (current visible fields and step index) for B2 baseline."""
 
     @staticmethod
     def serialized_size_bytes(obj: dict[str, Any]) -> int:
