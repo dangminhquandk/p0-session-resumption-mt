@@ -1,0 +1,9 @@
+property,workflow,input_idx,cut_k,cut_class,ablation,target_mr,full_violated,ablated_violated,diff_fields,explanation
+Identity,A,0,1,start,-I,MR3,0,1,cross_user_restore_allowed,"Omitting (I) omits ownership check on restore, allowing another user/device to resume the session."
+Data Dependence,A,0,3,middle,-D,MR1,0,1,attachment_name;file_hash;personal_info.email;personal_info.full_name;personal_info.national_id,"Omitting (D) drops personal fields and attachment file_hash across cut k=3, breaking final record data integrity."
+Control Dependency,A,2,1,start,-P,MR1,0,1,current_step;final_record;record_id;submission_ids;submitted_count;unordered_tags,"Omitting (P) resets current_step and branch flag has_dependents at cut k=1, causing wrong step/branch continuation."
+Multiplicity,A,0,5,post-commit,-R,MR4,0,1,submission_ids;submitted_count,"Omitting (R) drops op_id and committed receipt at post-commit cut k=5, causing duplicate submission on replay."
+Identity,B,0,1,start,-I,MR3,0,1,cross_user_restore_allowed,"Omitting (I) omits ownership check on restore, allowing another user/device to hijack the order session."
+Connectivity,B,0,2,pre-effect,-D,MR1,0,1,customer_balance;customer_id;inventory_stock;items;total_amount;warehouse_id,"Omitting (D) drops customer_id, warehouse_id, and order line items across cut k=2, breaking order-to-ledger connectivity."
+Step Dependency,B,0,1,start,-P,MR1,0,1,confirmed;current_step;unordered_tags,"Omitting (P) resets current_step pointer at cut k=1, failing to reach order confirmation step 4."
+Multiplicity,B,0,3,post-commit,-R,MR4,0,1,customer_balance;inventory_stock;ledger_count;ledger_entry_ids;order_id,"Omitting (R) drops op_id and committed receipt at post-commit cut k=3, causing duplicate SQLite ledger debit on replay."

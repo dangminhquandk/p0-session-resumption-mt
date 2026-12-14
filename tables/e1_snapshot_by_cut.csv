@@ -1,0 +1,8 @@
+workflow,cut_class,n_cuts,mean_bk_bytes,mean_structural_bytes,mean_structural_ratio,mean_save_all_bytes,mean_buffered_ratio
+A,start,5,389.0,796.4,0.4884,796.4,0.4884
+A,middle,8,542.5,1282.88,0.4246,2253.5,0.2867
+A,pre-effect,5,554.6,1579.6,0.3508,3132.6,0.1764
+A,post-commit,5,555.6,1801.0,0.3078,3354.0,0.165
+B,start,5,290.0,684.0,0.424,947.2,0.3074
+B,pre-effect,5,422.0,1043.2,0.4035,1306.4,0.3229
+B,post-commit,5,423.0,1273.4,0.3314,1536.6,0.275
