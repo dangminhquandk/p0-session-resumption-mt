@@ -1,0 +1,6 @@
+mutant_id,workflow,fault_class,mr_killed,mr_runs_to_kill,b1_killed,b2_killed,b4_killed,s1_auc,s2_mean_auc
+M01_A1,A,data_loss,1,1,0,1,1,0.9833,0.9833
+M04_A,A,identity,1,5,0,0,0,0.9833,0.9583
+M11_A,A,multiplicity,1,12,0,0,0,0.9417,0.8383
+M13_B,B,multiplicity,1,10,0,1,0,0.9417,0.9833
+M05_B,B,identity,1,9,0,0,0,0.9833,0.9200

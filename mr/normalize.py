@@ -1,18 +1,23 @@
-"""Observation normalization (N0-N3) and field-level diffing for MR1 verification."""
+"""Observation normalization (N0-N3) and field-level diffing for metamorphic checks."""
 
 from __future__ import annotations
 
 import copy
 import json
-from typing import Any
+from typing import Any, Sequence
 
 VALID_NORM_LEVELS: tuple[str, ...] = ("N0", "N1", "N2", "N3")
-_NORM_LEVEL_FLAGS: dict[str, tuple[bool, bool, bool, bool]] = {
+NORM_PROFILE_FLAGS: dict[str, tuple[bool, bool, bool, bool]] = {
     "N0": (False, False, False, False),
     "N1": (True, False, False, False),
     "N2": (True, True, False, False),
     "N3": (True, True, True, True),
+    "N3_no_timestamps": (False, True, True, True),
+    "N3_no_ids": (True, False, True, True),
+    "N3_no_tokens": (True, True, False, True),
+    "N3_no_unordered": (True, True, True, False),
 }
+VALID_NORM_PROFILES: tuple[str, ...] = tuple(NORM_PROFILE_FLAGS.keys())
 
 _TIMESTAMP_KEYS: frozenset[str] = frozenset(
     {"timestamps", "created_at", "updated_at", "submitted_at"}
@@ -95,15 +100,31 @@ def _normalize_value(
 
 
 def normalize_obs(obs: dict[str, Any], level: str = "N3") -> dict[str, Any]:
-    """Normalize an observation dictionary according to level ``N0``..``N3``."""
-    if level not in _NORM_LEVEL_FLAGS:
-        raise ValueError(f"Unsupported norm_level={level!r}; expected one of {VALID_NORM_LEVELS}")
-    flags = _NORM_LEVEL_FLAGS[level]
+    """Normalize an observation dictionary according to profile ``N0``..``N3`` or ``N3_no_*``."""
+    if level not in NORM_PROFILE_FLAGS:
+        raise ValueError(f"Unsupported norm_level={level!r}; expected one of {VALID_NORM_PROFILES}")
+    flags = NORM_PROFILE_FLAGS[level]
     if not any(flags):
         return copy.deepcopy(obs)
 
     canon = _IdCanonicalizer()
     return _normalize_value(obs, flags, canon)
+
+
+def classify_spurious_diff_components(diff_fields: Sequence[str]) -> set[str]:
+    """Map diff field names to the normalization component categories that trigger them."""
+    triggered: set[str] = set()
+    id_and_invoice_keys = _ID_KEYS | _INVOICE_KEYS
+    for field in diff_fields:
+        if field in _TIMESTAMP_KEYS:
+            triggered.add("timestamps")
+        elif field in id_and_invoice_keys:
+            triggered.add("ids_invoices")
+        elif field in _EPHEMERAL_KEYS:
+            triggered.add("tokens_nonces")
+        elif field in _UNORDERED_LIST_KEYS:
+            triggered.add("unordered_lists")
+    return triggered
 
 
 def _collect_struct_diffs(
