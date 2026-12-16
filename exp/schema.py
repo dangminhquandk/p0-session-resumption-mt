@@ -5,6 +5,8 @@ from __future__ import annotations
 import argparse
 import csv
 from dataclasses import dataclass
+import hashlib
+import json
 from pathlib import Path
 from typing import Any, Iterable
 
@@ -145,6 +147,37 @@ def validate_config(path: Path) -> dict[str, Any]:
     return cfg
 
 
+def compute_freeze_hash(cfg: dict[str, Any]) -> str:
+    """Compute canonical SHA-256 hex digest of freeze configuration excluding ``freeze_hash``."""
+    payload = {k: v for k, v in cfg.items() if k != "freeze_hash"}
+    canonical = json.dumps(payload, sort_keys=True, separators=(",", ":")).encode("utf-8")
+    return hashlib.sha256(canonical).hexdigest()
+
+
+def validate_freeze_config(path: Path) -> str:
+    """Validate frozen YAML integrity, SHA-256 ``freeze_hash``, and workflow cut definitions."""
+    if not path.exists():
+        raise FileNotFoundError(f"Freeze config not found: {path}")
+    with path.open("r", encoding="utf-8") as handle:
+        cfg = yaml.safe_load(handle)
+    if not isinstance(cfg, dict):
+        raise ValueError(f"Invalid YAML structure in {path}")
+    if cfg.get("frozen") is not True:
+        raise ValueError(f"Config {path} is not frozen (expected frozen: true)")
+
+    recorded = cfg.get("freeze_hash")
+    if not isinstance(recorded, str) or len(recorded) != 64:
+        raise ValueError(f"Config {path} missing valid 64-char SHA-256 freeze_hash: {recorded!r}")
+    expected = compute_freeze_hash(cfg)
+    if recorded != expected:
+        raise ValueError(
+            f"Freeze hash mismatch in {path}: recorded={recorded}, computed={expected}"
+        )
+
+    validate_cuts_against_config(cfg)
+    return expected
+
+
 def run_scaffold_cli(exp_name: str, description: str) -> None:
     """Shared Day-1 CLI stub for ``exp/e1.py``..``exp/e4.py``."""
     parser = argparse.ArgumentParser(description=f"{exp_name}: {description}")
@@ -177,6 +210,7 @@ def main() -> None:
     group.add_argument("--init", type=Path, help="Create runs.csv header if missing.")
     group.add_argument("--check", type=Path, help="Validate existing runs.csv header.")
     parser.add_argument("--check-config", type=Path, help="Validate YAML config structure.")
+    parser.add_argument("--check-freeze", type=Path, help="Validate frozen YAML config and freeze_hash.")
     parser.add_argument(
         "--overwrite",
         action="store_true",
@@ -184,8 +218,8 @@ def main() -> None:
     )
     args = parser.parse_args()
 
-    if args.init is None and args.check is None and args.check_config is None:
-        parser.error("one of --init, --check, or --check-config is required")
+    if args.init is None and args.check is None and args.check_config is None and args.check_freeze is None:
+        parser.error("one of --init, --check, --check-config, or --check-freeze is required")
 
     if args.init is not None:
         init_runs_csv(args.init, overwrite=args.overwrite)
@@ -197,6 +231,10 @@ def main() -> None:
     if args.check_config is not None:
         validate_config(args.check_config)
         print(f"[schema] Validated config {args.check_config}: OK.")
+
+    if args.check_freeze is not None:
+        digest = validate_freeze_config(args.check_freeze)
+        print(f"[schema] Validated freeze config {args.check_freeze}: sha256={digest[:16]}... OK.")
 
 
 if __name__ == "__main__":

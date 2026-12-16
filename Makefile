@@ -1,16 +1,16 @@
 PYTHON ?= $(shell if [ -x .venv/bin/python ]; then echo .venv/bin/python; elif command -v python3.11 >/dev/null 2>&1; then echo python3.11; elif command -v python3.12 >/dev/null 2>&1; then echo python3.12; else echo python3; fi)
-CONFIG ?= configs/default.yaml
+CONFIG ?= configs/freeze.yaml
 OUT ?= data/runs.csv
 
 PY_FILES := $(shell find sut mr gen mut base exp tests -name '*.py' | sort)
 
-.PHONY: init-csv check test mr1 e1 e2 e3 e4 spec clean
+.PHONY: init-csv check test mr1 pilot e1 e2 e3 e4 spec clean
 
 init-csv:
 	$(PYTHON) -m exp.schema --init $(OUT)
 
 check:
-	$(PYTHON) -m exp.schema --check $(OUT) --check-config $(CONFIG)
+	$(PYTHON) -m exp.schema --check $(OUT) --check-freeze $(CONFIG)
 	$(PYTHON) -m py_compile $(PY_FILES)
 	@echo "[check] Python compilation OK ($(words $(PY_FILES)) files)"
 
@@ -19,6 +19,9 @@ test:
 
 mr1:
 	$(PYTHON) -m exp.check_mr1 --config $(CONFIG)
+
+pilot:
+	$(PYTHON) -m exp.pilot --config $(CONFIG) --out tables/pilot_5_mutants.csv
 
 e1:
 	$(PYTHON) -m exp.e1 --config $(CONFIG) --out $(OUT)
