@@ -26,24 +26,24 @@ Ba tài liệu chính trong thư mục `docs/`:
 | **15–16/12** | Cài đặt toán tử đột biến `M01–M21` và 6 mẫu lỗi thực `P01–P06`; lọc tương đương trên 50 đầu vào; cài baselines `B1`, `B2`, `B4` và chiến lược `S1`. | `mut/`, `base/baselines.py`, [tables/mutants_manifest.csv](tables/mutants_manifest.csv) (**34/36 mutant hợp lệ**) | Hoàn thành |
 | **17/12** | Cài đặt cắt ngẫu nhiên `S2` (`B3`), bộ tiêm nhiễu tất định `Z0–Z2`, hàm thống kê và chạy pilot 5 mutant ước lượng cỡ hiệu ứng. | `gen/schedules.py`, `mr/noise.py`, `exp/stats.py`, `exp/pilot.py`, [tables/pilot_5_mutants.csv](tables/pilot_5_mutants.csv) | Hoàn thành |
 | **18/12** | Đóng băng tham số, ngân sách, tập seed và ngưỡng đánh giá ($A_{12} = 0.64$, xu hướng $0.56$) kèm SHA-256 `freeze_hash`. | [configs/freeze.yaml](configs/freeze.yaml), `exp/schema.py` (`--check-freeze`) | Hoàn thành |
-
-> Từ **19/12 – 25/12/2026** (chạy chính thức `E2–E4` ghi đầy đủ `data/runs.csv`, xuất bảng/hình `figs/` và bản bài báo CCIS 8 trang) sẽ được thực hiện ở các mốc tiếp theo.
+| **19–21/12** | Chạy chính thức thực nghiệm **E2** (`MR` vs `B1, B2, B4`), **E3** (`S1` vs `S2` + audit 30 seeds) và **E4** (ma trận 24 ô chuẩn hóa × nhiễu, ablation & safety check); xuất bảng `tables/` và biểu đồ `figs/`. | `exp/e2.py`–`e4.py`, `exp/plots.py`, `data/runs.csv`, [E2](docs/E2_Results_Summary.md), [E3](docs/E3_Results_Summary.md), [E4](docs/E4_Results_Summary.md) | Hoàn thành |
+| **22–25/12** | Tổng hợp bản thảo bài báo CCIS 8 trang (`paper/paper.tex`, `references.bib`), đối chiếu số liệu CSV và biên dịch sạch `paper/paper.pdf`. | [paper/paper.pdf](paper/paper.pdf), `make paper` | Hoàn thành |
 ---
 
 ## 2. Cấu trúc Thư mục
 
-* `docs/` — Đặc tả kỹ thuật Mục 1 (`SPEC_Section1.pdf`), báo cáo kỹ thuật E1 (`E1_Bao_cao_Nop.pdf`, `E1_Bao_cao_Nop.md`) và tổng hợp kết quả + nháp Approach (`E1_Results_Summary.md`).
-* `configs/` — Cấu hình tham số khởi tạo (`default.yaml`) và cấu hình đóng băng chính thức ngày 18/12 (`freeze.yaml`).
+* `docs/` — Đặc tả kỹ thuật Mục 1 (`SPEC_Section1.pdf`), báo cáo kỹ thuật E1 (`E1_Bao_cao_Nop.pdf`, `E1_Bao_cao_Nop.md`) và tổng hợp & giải thích chi tiết E1–E4 (`E1..E4_Results_Summary.md`, `E2..E4_Giai_Thich_Chi_Tiet.md`).
+* `configs/` — Cấu hình tham số khởi tạo (`default.yaml`) và cấu hình đóng băng chính thức (`freeze.yaml`).
 * `sut/` — Đồng hồ giả (`clock.py`), giao diện cơ sở (`base.py`), mô hình tham chiếu (`reference.py`), `WorkflowA` + `SubmissionStore` (`workflow_a.py`), `SQLiteLedger` (`sqlite_ledger.py`), `WorkflowB` (`workflow_b.py`).
 * `gen/` — Bộ sinh đầu vào tất định (`inputs.py`), bộ liệt kê điểm cắt hợp lệ (`cuts.py`) và lịch gián đoạn `S1` phân lớp / `S2` ngẫu nhiên (`schedules.py`).
 * `mr/` — Bộ chuẩn hóa môi trường `N0–N3` & profile ablation (`normalize.py`), tiêm nhiễu tất định `Z0–Z2` (`noise.py`) và bộ kiểm tra `MR1–MR5` + lũy đẳng (`relations.py`).
-* `exp/` — Schema 17 cột & kiểm tra `freeze_hash` (`schema.py`), hàm thống kê Wilcoxon/A12/Holm/Wilson (`stats.py`), bộ kiểm tra `MR1` (`check_mr1.py`), pilot 5 mutant (`pilot.py`), thực nghiệm E1 hoàn chỉnh (`e1.py`) và các CLI khung cho `e2.py`–`e4.py`.
+* `exp/` — Schema 17 cột & kiểm tra `freeze_hash` (`schema.py`), hàm thống kê (`stats.py`), vẽ biểu đồ (`plots.py`), pilot (`pilot.py`), `e1_stress.py`, `e3_stress.py` và các kịch bản chính `e1.py`–`e4.py`.
 * `mut/` — 30 mutant sinh tự động (`M01–M21`, `operators.py`), 6 mẫu lỗi thực (`P01–P06`, `patterns.py`), registry (`registry.py`) và bộ lọc tương đương 50 đầu vào (`filter.py`).
 * `base/` — Các baseline đối chứng `B1`, `B2` (DLD-style), `B4` và bộ đánh giá ngân sách (`baselines.py`).
-* `data/` — File `runs.csv` đúng header 17 cột, chứa 814 dòng dữ liệu thực nghiệm `E1`.
-* `tables/` — Các bảng kết quả E1 (`e1.csv`, `e1_snapshot_by_cut.csv`, `e1_counterexamples.csv`), danh sách mutant hợp lệ (`mutants_manifest.csv`) và kết quả pilot (`pilot_5_mutants.csv`).
-* `figs/` — Thư mục cho biểu đồ ở các mốc sau.
-* `tests/` — Kiểm thử đơn vị và hồi quy (`pytest`).
+* `data/` — File `runs.csv` đầy đủ kết quả thực nghiệm `E1–E4` (17 cột).
+* `tables/`, `figs/` — Các bảng thống kê CSV và biểu đồ `.pdf` / `.png` của E1–E4.
+* `paper/` — Mã nguồn LaTeX (`paper.tex`, `references.bib`, `llncs.cls`, `splncs04.bst`) và bản PDF 8 trang (`paper.pdf`).
+* `tests/` — Kiểm thử đơn vị, hồi quy và đối chiếu số liệu bài báo (`pytest`).
 
 ---
 
@@ -53,10 +53,16 @@ Ba tài liệu chính trong thư mục `docs/`:
 python3 -m venv .venv
 .venv/bin/pip install -r requirements.txt
 
-make check   # Kiểm tra header 17 cột data/runs.csv, freeze_hash configs/freeze.yaml và py_compile
-make test    # Chạy toàn bộ unit tests (Workflow A, B, MR1-MR5, mutants, baselines, noise, freeze)
-make mr1     # Kiểm chứng bản đúng Workflow A và B qua MR1 trên mọi điểm cắt hợp lệ
-make pilot   # Chạy pilot 5 mutant với configs/freeze.yaml -> tables/pilot_5_mutants.csv
-make e1      # Chạy toàn bộ thực nghiệm E1 -> sinh data/runs.csv (814 dòng) và tables/e1*.csv
-make e2      # Kiểm tra CLI khung E2 (các lệnh make e3, make e4 tương tự)
+make check      # Kiểm tra header 17 cột data/runs.csv, freeze_hash configs/freeze.yaml và py_compile
+make test       # Chạy toàn bộ bộ kiểm thử tự động pytest
+make mr1        # Kiểm chứng bản đúng Workflow A và B qua MR1 trên mọi điểm cắt hợp lệ
+make pilot      # Chạy pilot 5 mutant với configs/freeze.yaml -> tables/pilot_5_mutants.csv
+make e1         # Chạy kịch bản E1 (Sufficiency của B_k)
+make stress-e1  # Chạy vòng lặp kiểm thử xoay vòng 120 vòng cho E1 (python -X dev)
+make e2         # Chạy kịch bản E2 (Kill rate: MR vs B1, B2, B4)
+make e3         # Chạy kịch bản E3 (S1 vs S2, gồm độ nhạy 30 seeds)
+make stress-e3  # Chạy kiểm chứng xếp hạng đa hạt giống 30 seeds cho MR, B3, B4, B2, B1
+make e4         # Chạy kịch bản E4 (Báo động giả, flakiness & ablation N0..N3)
+make all        # Chạy tuần tự toàn bộ E1 -> E4 với configs/freeze.yaml
+make paper      # Biên dịch LaTeX + BibTeX cho paper/paper.tex và kiểm tra đúng 8 trang CCIS
 ```

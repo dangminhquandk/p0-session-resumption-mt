@@ -4,7 +4,7 @@ OUT ?= data/runs.csv
 
 PY_FILES := $(shell find sut mr gen mut base exp tests -name '*.py' | sort)
 
-.PHONY: init-csv check test mr1 pilot e1 stress-e1 e2 e3 stress-e3 e4 spec clean
+.PHONY: init-csv check test mr1 pilot e1 stress-e1 e2 e3 stress-e3 e4 all paper spec clean
 
 init-csv:
 	$(PYTHON) -m exp.schema --init $(OUT)
@@ -41,6 +41,16 @@ stress-e3:
 e4:
 	$(PYTHON) -m exp.e4 --config $(CONFIG) --out $(OUT)
 
+all: e1 e2 e3 e4
+
+paper:
+	cd paper && PATH="/Library/TeX/texbin:$$PATH" pdflatex -interaction=nonstopmode -halt-on-error paper.tex >/dev/null
+	cd paper && PATH="/Library/TeX/texbin:$$PATH" bibtex paper
+	cd paper && PATH="/Library/TeX/texbin:$$PATH" pdflatex -interaction=nonstopmode -halt-on-error paper.tex >/dev/null
+	cd paper && PATH="/Library/TeX/texbin:$$PATH" pdflatex -interaction=nonstopmode -halt-on-error paper.tex >/dev/null
+	$(PYTHON) -c "import pathlib, re; log = pathlib.Path('paper/paper.log').read_text(errors='ignore'); blg = pathlib.Path('paper/paper.blg').read_text(errors='ignore'); assert 'Warning--' not in blg and 'error message' not in blg.lower(), blg; bad = [w for w in ('LaTeX Warning: Citation', 'LaTeX Warning: Reference', 'There were undefined', 'multiply-defined labels') if w in log]; assert not bad, bad; ov = [float(x) for x in re.findall(r'Overfull \\\\hbox \(([0-9.]+)pt too wide\)', log) if float(x) > 2.0]; assert not ov, f'Overfull > 2pt: {ov}'; assert re.search(r'Output written on paper\.pdf \(8 pages,', log), 'paper.pdf is not exact 8 pages'; print('[paper] Build OK: exact 8 pages, 0 bib/ref warnings, 0 overfull > 2.0pt')"
+	rm -f paper/paper.aux paper/paper.bbl paper/paper.blg paper/paper.log paper/paper.out paper/paper.toc paper/paper.fls paper/paper.fdb_latexmk paper/paper.synctex.gz
+
 spec:
 	cd docs && PATH="/Library/TeX/texbin:$$PATH" xelatex -interaction=nonstopmode -halt-on-error SPEC_Section1.tex >/dev/null
 	cd docs && PATH="/Library/TeX/texbin:$$PATH" xelatex -interaction=nonstopmode -halt-on-error SPEC_Section1.tex >/dev/null
@@ -49,4 +59,4 @@ spec:
 
 clean:
 	find . -type d \( -name '__pycache__' -o -name '.pytest_cache' \) -exec rm -rf {} +
-	rm -f docs/*.aux docs/*.log docs/*.out docs/*.toc docs/*.fls docs/*.fdb_latexmk docs/*.synctex.gz
+	rm -f docs/*.aux docs/*.log docs/*.out docs/*.toc docs/*.fls docs/*.fdb_latexmk docs/*.synctex.gz paper/*.aux paper/*.bbl paper/*.blg paper/*.log paper/*.out paper/*.toc paper/*.fls paper/*.fdb_latexmk paper/*.synctex.gz

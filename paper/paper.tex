@@ -1,0 +1,203 @@
+\documentclass[runningheads]{llncs}
+\usepackage[T1]{fontenc}
+\usepackage{microtype}
+\usepackage{amssymb}
+\usepackage{graphicx}
+\usepackage{array}
+\usepackage{booktabs}
+\usepackage[hyphens]{url}
+\usepackage[hidelinks]{hyperref}
+\urlstyle{rm}
+\newcolumntype{L}[1]{>{\raggedright\arraybackslash}p{#1}}
+\newcommand{\code}[1]{\texttt{\small #1}}
+\setlength{\textfloatsep}{7pt plus 2pt minus 2pt}
+\setlength{\floatsep}{5pt plus 2pt minus 2pt}
+\setlength{\intextsep}{7pt plus 2pt minus 2pt}
+\setlength{\abovecaptionskip}{2pt}
+\setlength{\belowcaptionskip}{1pt}
+
+\begin{document}
+\title{Metamorphic Testing of Session Resumption in Multi-Step Digital Workflows: A Mutation-Based Comparison with Oracle and Random-Cut Baselines}
+\titlerunning{Metamorphic Testing of Session Resumption}
+\author{First Author\inst{1}}
+\authorrunning{F. Author}
+\institute{Institution, City, Country\\
+\email{author@institution.example}}
+\maketitle
+
+\begin{abstract}
+Digital platforms let users interrupt a multi-step task and resume it later across devices. Save-and-restore faults are often silent: workflows resume without crashing yet lose a field, repeat a step, duplicate an effect, or bind the wrong user. We model interruption/resumption as temporal decomposition over boundary state $B_k=(I_k,D_k,P_k,R_k)$ and check metamorphic relations over identity, multiplicity, connectivity, and dependency using class-stratified cut enumeration. Across two modelled workflows and 34 non-equivalent mutants, our suite achieves 100.0\% kills (vs.\ 0.0\%--52.94\% baselines; Holm $p \le 6.33 \times 10^{-5}$), while full normalization cuts false alarms from up to 100.0\% to 0.00\% (95\% Wilson CI $[0.0000, 0.0095]$) with zero fault masking.
+\keywords{Metamorphic testing \and Session resumption \and Save and restore \and Mutation analysis \and Interruption testing \and Software reliability.}
+\end{abstract}
+
+\section{Introduction}
+Consider a five-step online application: personal details, household members, attachments, a declaration, and submission. After step three the user closes the tab or switches devices and expects to continue from step four intact. A restored form may silently drop an attachment, resume one step off, misbind the user or device, or apply an irreversible payment twice on retry. These faults are silent---nothing crashes and each page looks plausible---while the oracle depends on the full interrupted history. Practice relies on end-to-end scripts and a few manual interruptions.
+
+Neighbouring work leaves this gap open. Mobile data-loss detectors compare GUI state around a neutral interruption~\cite{riganelli2020}, omitting server effects, identity, repeated resumption and device switch. Resume contracts for workflow/agent frameworks specify exactly-once effects~\cite{resume2026}, and durable execution engines replay crash histories~\cite{temporal,dbos}, yet neither tests user-initiated save and restore. Intermittent computing formalizes interrupted-vs.-continuous equivalence~\cite{surbatovich2020,dahiya2018} for low-level programs rather than business workflows.
+
+We take a metamorphic view~\cite{chen2018,segura2016}: run the workflow without interruption, run it again with an interruption at cut point $k$ followed by a restore, and require the same observable outcome. We treat this as a temporal decomposition into a part before and a part after the cut, with a boundary state carried across. The decomposition is inspired by partition-and-stitch designs but is sequential and state-dependent, so we claim none of their guarantees and use the analogy only to organize fault sources. Our contributions are:
+\begin{enumerate}\setlength{\itemsep}{1pt}\setlength{\parskip}{0pt}\setlength{\topsep}{2pt}
+\item \emph{Boundary-state sufficiency}: sufficient conditions for the state saved at a cut point, separating data from control dependences, with a minimal counterexample per property; no minimality claim.
+\item \emph{Relations and systematic generation}: relations over identity, multiplicity, connectivity and dependency, and a generator enumerating cut points and schedules by class instead of sampling at random.
+\item \emph{Mutation-based comparison}: evaluation against end-to-end, single-relation, random-cut, and Data-Loss-Detector-style baselines, yielding 100.0\% (34/34) kills (vs.\ 0.0\%--52.94\%), 100.0\% saturation by 25 runs under stratified enumeration, and 0.00\% normalized false alarms across 2,400 noisy runs.
+\end{enumerate}
+We do not claim the idea of interrupted-equals-continuous execution or of a neutral interruption with state comparison; our novelty is at the business-workflow level, and the evaluation uses modelled workflows, not a production platform.
+
+\section{Approach}
+
+\subsection{Execution Model, Cut Classes, and Observation}
+We model a workflow $W$ over input $x = (\pi, u, d, \mathit{op\_id})$, where $\pi$ holds step payloads across $s_1,\dots,s_m$, $u$ is the user, $d$ is the device, and $\mathit{op\_id}$ is an idempotency key. Steps update session state $\sigma_k$ and, at commits, persistent store/ledger $\Sigma_k$. Valid cuts $\mathcal{K}(x) \subseteq \{1,\dots,m\}$ span four classes: \emph{start} (step~1), \emph{middle} (intermediate/branching), \emph{pre-effect} (before an irreversible write), and \emph{post-commit} (after commit). A five-step form with conditional step~2 (\code{has\_\allowbreak{}dependents}) has $\mathcal{K}(x)=\{1,3,4,5\}$ when false and $\{1..5\}$ when true; a four-step order-entry flow committing at step~3 has $\mathcal{K}(x)=\{1,2,3\}$.
+
+Continuous $W(x)$ runs uninterrupted; $\mathrm{Resume}_k(x)$ pauses after $k \in \mathcal{K}(x)$, saves $B_k$, discards volatile state, invokes $\mathrm{Restore}$ on $(B_k, u', d')$, and finishes remaining steps. Equivalence checks $\mathrm{Obs}_N(\sigma_{\mathrm{end}},\Sigma_{\mathrm{end}})$ under cumulative normalization: $N_0$ (raw), $N_1$ (timestamps), $N_2$ (ID/invoice indexing), and $N_3$ (tokens/nonces and sorted sets). Surface observer $\mathrm{Obs}_{\mathrm{UI}}$ checks rendered fields and step index without $\Sigma$, $\mathit{op\_id}$ or ownership.
+
+\subsection{Boundary State, Metamorphic Relations, and Localization}
+Boundary state $B_k = (I_k, D_k, P_k, R_k)$ separates \textbf{Identity ($I_k$)} ($u, d$, ownership), \textbf{Data ($D_k$)} (entered payloads, file hashes/metadata, line items, foreign keys), \textbf{Progress ($P_k$)} (step cursor $k$ and control predicates like \code{has\_\allowbreak{}dependents}), and \textbf{Effect Receipt ($R_k$)} ($\mathit{op\_id}$ and commit flag). \emph{Sufficiency proposition (no minimality claim):} if $\mathrm{Save}$ persists $(I_k,D_k,P_k,R_k)$ atomically, $\mathrm{Restore}$ enforces $I_k$ and registers $R_k$ with $\Sigma$, and $\mathrm{Restore}\circ\mathrm{Save}$ is idempotent over $(B_k,\mathrm{Obs}_{N_3})$, then $\mathrm{Resume}_k(x)$ preserves $\mathrm{Obs}_{N_3}(W(x))$ without saving full event logs or upload buffers (save-all). Omitting each part yields a minimal counterexample: $-I$ allows cross-user restore; $-D$ drops pre-commit data/links; $-P$ misaligns steps/branches; $-R$ causes duplicate post-commit writes.
+
+Using $W(x)$ as the source test, we check five metamorphic relations:
+\begin{itemize}\setlength{\itemsep}{1pt}\setlength{\parskip}{0pt}\setlength{\topsep}{2pt}
+\item \textbf{MR1 (Single Cut):} For all $k \in \mathcal{K}(x)$, $\mathrm{Obs}_N(\mathrm{Resume}_k(x)) = \mathrm{Obs}_N(W(x))$.
+\item \textbf{MR2 (Repeated Cuts):} For $C=(k_1<\dots<k_r) \subseteq \mathcal{K}(x)$ with $r \in \{2,3\}$ (or $r=0$), $\mathrm{Obs}_N(\mathrm{Resume}_C(x)) = \mathrm{Obs}_N(W(x))$, gated by golden $\mathrm{Restore}\circ\mathrm{Save}$ idempotence.
+\item \textbf{MR3 (Identity \& Device):} Restoring $(u,d')$ ($d'\neq d$) equals $\mathrm{Obs}_N(W(x))$; restoring $(u',d')$ ($u'\neq u$) must be rejected without mutating $\Sigma$.
+\item \textbf{MR4 (Idempotent Retry):} Retrying the commit with identical $\mathit{op\_id}$ preserves \code{submitted\_\allowbreak{}count}, \code{ledger\_\allowbreak{}count}, balance and stock.
+\item \textbf{MR5 (Component Reordering):} Guarded by \code{is\_\allowbreak{}mr5\_\allowbreak{}applicable} ($\ge 2$ components active; \code{ValueError} otherwise), permuted boundary deserialization preserves $\mathrm{Obs}_N(W(x))$.
+\end{itemize}
+Stratified generator $S_1$ cycles round-robin over cut classes (\emph{start} $\to$ \emph{middle} $\to$ \emph{pre-effect} $\to$ \emph{post-commit}) and active relations $(\mathrm{MR1}, \mathrm{MR3}, \mathrm{MR4}, \mathrm{MR2}, \mathrm{MR5})$. Differencing $\mathrm{Obs}_{N_3}$ yields sorted leaf paths (e.g., \code{personal\_\allowbreak{}info.\allowbreak{}email}, \code{ledger\_\allowbreak{}count}).
+
+\section{Evaluation Design}
+
+\subsection{Research questions}
+Table~\ref{tab:rq} lists four questions with falsifiable hypotheses. Numeric thresholds are fixed after a pilot and recorded before the main runs.
+\begin{table}[t]
+\caption{Research questions (RQ), hypotheses and experiments (E).}\label{tab:rq}
+\footnotesize
+\renewcommand{\arraystretch}{0.92}
+\begin{tabular}{@{}l L{9.3cm} l@{}}
+\toprule
+RQ & Question and hypothesis & Exp.\\
+\midrule
+RQ1 & Is the derived boundary state sufficient, and how much smaller than saving everything? \emph{H: zero violations on the correct version; removing a component yields its fault class.} & E1\\
+RQ2 & Does the relation suite detect faults that end-to-end and Data-Loss-Detector-style checks miss? \emph{H: higher kill rate, most visibly for multiplicity and identity faults.} & E2\\
+RQ3 & Does enumerating cut points by class beat random cut selection for a fixed budget? \emph{H: stratified enumeration $\ge$ random for the same number of runs.} & E3\\
+RQ4 & What are the false-alarm rates, and does environment normalization help? \emph{H: normalization lowers false alarms (reference: 10.4\% mean spurious reports for the Data Loss Detector).} & E4\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Subjects, Mutants, Baselines, and Metrics}
+Experiments run in Python~3.11+ with SQLite and \code{FakeClock} under SHA-256 frozen \code{configs/\allowbreak{}freeze.yaml} (\code{base\_\allowbreak{}seed=20261207}). \textbf{Workflow~A} is a five-step form (nested \code{personal\_\allowbreak{}info}, conditional \code{dependents}, 1.5\,KB upload buffer, declaration, persistent store); \textbf{Workflow~B} is a four-step TPC-C order entry (customer/warehouse, line \code{items}, atomic SQLite payment/stock commit at step~3, confirmation). We inject 36 non-invasive wrapper mutants in \code{mut/} (\code{sut/} unchanged): 30 across \code{M01}--\code{M21} (seven classes) plus six pattern bugs \code{P01}--\code{P06}. Screening 50 inputs/workflow and witness replay remove two equivalents (\code{M02\_\allowbreak{}A\_\allowbreak{}eq}, \code{M18\_\allowbreak{}B\_\allowbreak{}eq}), leaving \textbf{34 valid mutants} (28+6).
+
+We compare our MR suite (MR1--MR5 + $S_1$) against \textbf{B1} (uninterrupted end-to-end, 50 inputs), \textbf{B2} (DLD-style $2\times$ interruption on $\mathrm{Obs}_{\mathrm{UI}}$), \textbf{B3/S2} (random 1--3 cuts with MR1--MR5) and \textbf{B4} (MR1 + $S_1$). E2 budgets 300 runs/mutant (censored RTK = 301). E3 checks $\{10,25,50,100,300\}$ over five frozen seeds $\{101..505\}$ and 30 seeds $\{101..3030\}$. E4 runs 400 golden schedules/cell (200~A + 200~B) across deterministic noise $Z_0$ (baseline tokens), $Z_1$ (probabilistic $\pm 30$\,s skew, ID shifts, refreshes, shuffles) and $Z_2$ (always-on $\pm 5$\,min skew, ID/invoice shifts, 64-bit salts, shuffling) under $N_0$--$N_3$ and four leave-one-out profiles (\code{N3\_\allowbreak{}no\_\allowbreak{}*}), plus a 17-mutant $N_0$ vs.\ $N_3$ masking check. Inference uses paired Wilcoxon tests ($n=34$), exact $\hat{A}_{12}$ ($0.64$/$0.56$), Wilson 95\% CIs, $z$-tests vs.\ 10.4\%, and Holm correction ($\alpha=0.05$).
+
+\section{Results}
+
+\subsection{RQ1: Boundary-State Sufficiency and Snapshot Size (E1)}
+Across 38 single-cut schedules (23 in~A; 15 in~B), saving $B_{\mathrm{full}}$ gave \textbf{0 violations} on MR1, MR3, MR4, MR5 and two-step idempotence (Table~\ref{tab:e1}). Serialized $B_{\mathrm{full}}$ averaged \textbf{514.61\,B} on~A (\textbf{39.71\%} of 1354.26\,B structural; \textbf{28.01\%} of 2367.09\,B buffered) and \textbf{378.33\,B} on~B (\textbf{38.63\%} of 1000.20\,B structural; \textbf{30.18\%} of 1263.40\,B buffered). Ablations isolated each component: $-I$ failed 100.0\% under MR3; $-R$ triggered MR4 on 100.0\% of post-commit cuts (5/23 A, 5/15 B); $-D$ failed MR1 on 100.0\% of pre-commit cuts (18/23 A, 10/15 B); $-P$ failed 100.0\% of cuts (\code{step\_\allowbreak{}error}). A 120-round loop (\code{make stress-e1}) passed \textbf{106,165 checks} across all 15 subsets and $3\times$ idempotence with \textbf{0 bugs}.
+
+\begin{table}[t]
+\caption{E1 boundary-state sufficiency, orthogonal MR violations, and snapshot size ratios.}\label{tab:e1}
+\scriptsize
+\renewcommand{\arraystretch}{0.86}
+\setlength{\tabcolsep}{3.5pt}
+\centering
+\begin{tabular}{@{}l l r r r r r l r r@{}}
+\toprule
+WF & Config & Cuts & MR1 & MR3 & MR4 & MR5 & Observed Fault Class & Struct.\ Ratio & Buf.\ Ratio\\
+\midrule
+A & full & 23 & 0 & 0 & 0 & 0 & none & 0.3971 & 0.2801\\
+A & -I & 23 & 0 & 23 & 0 & 0 & \code{identity\_\allowbreak{}loss} & 0.3104 & 0.2165\\
+A & -D & 23 & 18 & 18 & 18 & 18 & \code{data\_\allowbreak{}loss} & 0.1856 & 0.1357\\
+A & -P & 23 & 23 & 23 & 23 & 23 & \code{step\_\allowbreak{}error} & 0.3402 & 0.2388\\
+A & -R & 23 & 0 & 0 & 5 & 0 & \code{duplicate\_\allowbreak{}effect} & 0.3559 & 0.2499\\
+A & idemp. & 23 & 0 & --- & --- & --- & none (2$\times$ restore) & 0.3971 & 0.2801\\
+\midrule
+B & full & 15 & 0 & 0 & 0 & 0 & none & 0.3863 & 0.3018\\
+B & -I & 15 & 0 & 15 & 0 & 0 & \code{identity\_\allowbreak{}loss} & 0.2718 & 0.2133\\
+B & -D & 15 & 10 & 10 & 10 & 10 & \code{data\_\allowbreak{}loss} & 0.2196 & 0.1699\\
+B & -P & 15 & 15 & 15 & 15 & 15 & \code{step\_\allowbreak{}error} & 0.3365 & 0.2632\\
+B & -R & 15 & 0 & 0 & 5 & 0 & \code{duplicate\_\allowbreak{}effect} & 0.3320 & 0.2598\\
+B & idemp. & 15 & 0 & --- & --- & --- & none (2$\times$ restore) & 0.3863 & 0.3018\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{RQ2: Fault Detection vs.\ Baselines and MR Ablation (E2)}
+All four configurations had \textbf{0 golden false alarms}. Across 34 valid mutants (Table~\ref{tab:e2}, Fig.~\ref{fig:e2}), MR killed \textbf{100.00\% (34/34)} in 178 runs (mean RTK 5.24, median 3.00), beating B1 (\textbf{0.00\%}), B2 (\textbf{44.12\%}) and B4 (\textbf{52.94\%}) with Holm $p \le 6.33 \times 10^{-5}$ and $\hat{A}_{12} \ge 0.7353$. On censored RTK, MR beat B1 ($\hat{A}_{12}=1.0000, p_{\mathrm{Holm}}=1.03\times 10^{-6}$), B2 ($\hat{A}_{12}=0.6791, p_{\mathrm{Holm}}=2.03\times 10^{-4}$) and B4 ($p_{\mathrm{Holm}}=4.26\times 10^{-4}$; $\hat{A}_{12}=0.6107 < 0.64$ since B4 tests MR1 alone while MR rotates five relations). Gaps were widest on \emph{identity} (6/6 vs.\ 0/6), \emph{multiplicity} (5/5 vs.\ 1/5 B2, 0/5 B4), \emph{dependency} (3/3 vs.\ 0/3 B2, 2/3 B4) and \emph{pattern} (6/6 vs.\ 3/6); \textbf{15 mutants} were uniquely killed by MR. Dropping MR2, MR3, MR4 or MR5 lost 3, 4, 8 and 1 (\code{M15\_\allowbreak{}A}) kills, and MR localized \textbf{34/34 (100.0\%)} to expected fields.
+
+\begin{table}[t]
+\caption{E2 kill rates, golden false alarms, and Holm-corrected Wilcoxon / $\hat{A}_{12}$ tests ($n=34$).}\label{tab:e2}
+\scriptsize
+\renewcommand{\arraystretch}{0.88}
+\setlength{\tabcolsep}{2.4pt}
+\centering
+\begin{tabular}{@{}l r r r r r r l@{}}
+\toprule
+Config & Killed & Kill Rate & FA & Mean RTK & Med.\ RTK & Runs & MR vs.\ Baseline (kill\_rate)\\
+\midrule
+MR (S1) & 34/34 & 100.00\% & 0 & 5.24 & 3.00 & 178 & ---\\
+B1 (E2E) & 0/34 & 0.00\% & 0 & --- & --- & 1,700 & $\hat{A}_{12}{=}1.0000,\; p_{\mathrm{Holm}}{=}2.00{\times}10^{-8}$\\
+B2 (DLD) & 15/34 & 44.12\% & 0 & 1.87 & 2.00 & 5,728 & $\hat{A}_{12}{=}0.7794,\; p_{\mathrm{Holm}}{=}2.61{\times}10^{-5}$\\
+B4 (MR1) & 18/34 & 52.94\% & 0 & 1.83 & 2.00 & 4,833 & $\hat{A}_{12}{=}0.7353,\; p_{\mathrm{Holm}}{=}6.33{\times}10^{-5}$\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=0.72\textwidth]{../figs/e2_kill_by_class.pdf}
+\caption{E2 mutation kill rate across the eight fault classes (34 non-equivalent mutants).}\label{fig:e2}
+\end{figure}
+
+\subsection{RQ3: Stratified vs.\ Random Cut Selection and 30-Seed Audit (E3)}
+Both strategies recorded \textbf{0 golden false alarms}. On five frozen seeds (Fig.~\ref{fig:e3}), both saturated at \textbf{100.00\%} by 300 runs ($\hat{A}_{12}=0.5000, p_{\mathrm{Holm}}=1.000$), yet S1 hit \textbf{82.94\%} at 10 runs and \textbf{100.00\% at 25 runs} on all seeds (mean RTK 5.19, median 2.50, AUC = 0.9762), while S2 trailed at \textbf{80.59\%}, \textbf{90.59\%} and \textbf{95.29\%} (10/25/50 runs; mean RTK 8.49, AUC = 0.9631; $\hat{A}_{12}=0.5644 \ge 0.56$, $W=19.0, p_{\mathrm{raw}}=0.0349, p_{\mathrm{Holm}}=0.0698$). On \textbf{30 seeds} ($\{101..3030\}$), S1 (\code{kr@10} = 81.76\%, \code{kr@25} = 100.00\%, AUC = 0.9757, std = 0.0012, range [0.9748, 0.9772], mean RTK 5.22) beat S2 (\code{kr@10} = 77.84\%, \code{kr@25} = 88.73\%, \code{kr@50} = 95.39\%, \code{kr@100} = 99.12\%, aggregate AUC = 0.9572, per-mutant mean AUC = 0.9571, std = 0.0175, mean RTK 9.77; $W=22.0, p_{\mathrm{raw}}=0.0172, p_{\mathrm{Holm}}=0.0345, \hat{A}_{12}=0.5921$), winning \textbf{27/30 seeds} with \textbf{14.3$\times$ lower SD}; all \textbf{30/30 seeds} kept MR (34) $>$ B4 (18) $>$ B2 (15) $>$ B1 (0).
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=0.64\textwidth]{../figs/e3_kill_curve.pdf}
+\caption{E3 kill-rate curve vs.\ budget (S1 stratified vs.\ S2/B3 random, 5 seeds).}\label{fig:e3}
+\end{figure}
+
+\subsection{RQ4: False Alarms, Flakiness, Component Ablation, and Safety (E4)}
+Across 24 cells (400 schedules/cell, Table~\ref{tab:e4}), MR had \textbf{100.00\%} false alarms at $N_0$--$N_2$ from restore tokens even at $Z_0$, while B2 at $Z_1$ fell from \textbf{59.25\%} (47.75\% resample flakiness) through \textbf{39.25\%} ($N_1$) and \textbf{19.25\%} ($N_2$). Full $N_3$ cut false alarms to \textbf{0.00\% (0/400, 95\% Wilson CI $[0.0000, 0.0095]$)} in all six $\{\mathrm{MR},\mathrm{B2}\}\times\{Z_0,Z_1,Z_2\}$ cells ($z \ge 18.35, p_{\mathrm{Holm}} < 10^{-8}$ vs.\ $N_0$), below 10.4\% ($z = -6.8139, p_{\mathrm{Holm}} < 10^{-8}$), with \textbf{0/400} same-seed flips. Across 48 leave-one-out cells (Fig.~\ref{fig:e4}), omitting any rule at $Z_2$ kept false alarms $>10.4\%$ ($p_{\mathrm{Holm}}<10^{-8}$): \textbf{100.00\%} for -Timestamps, -IDs/Inv.\ and -Tok./Nonce, and \textbf{96.75\%} (MR) / \textbf{12.75\%} (B2) for -Unordered. On 17/34 mutants, $N_0$ and $N_3$ both killed \textbf{17/17 (100.0\%)} with \textbf{0 masked faults}, while $N_3$ prevented run-1 token noise masking MR3/MR4.
+
+\begin{table}[t]
+\caption{E4 false-alarm rates (400 schedules/cell) and environment-resample flakiness ($N_0 \to N_3$). Every $N_3$ cell achieved $0/400$ ($0.0000$, 95\% Wilson CI $[0.0000, 0.0095]$).}\label{tab:e4}
+\scriptsize
+\renewcommand{\arraystretch}{0.88}
+\setlength{\tabcolsep}{2.7pt}
+\centering
+\begin{tabular}{@{}l r r r r c r r r r c@{}}
+\toprule
+& \multicolumn{5}{c}{MR Suite (MR1--MR5)} & \multicolumn{5}{c}{B2 (DLD-Style Surface UI)}\\
+\cmidrule(lr){2-6} \cmidrule(l){7-11}
+Noise & $N_0$ & $N_1$ & $N_2$ & $N_3$ & Flaky & $N_0$ & $N_1$ & $N_2$ & $N_3$ & Flaky\\
+\midrule
+$Z_0$ & 1.0000 & 1.0000 & 1.0000 & 0.0000 & 0.0\%$\to$0.0\% & 0.0000 & 0.0000 & 0.0000 & 0.0000 & 0.0\%$\to$0.0\%\\
+$Z_1$ & 1.0000 & 1.0000 & 1.0000 & 0.0000 & 0.0\%$\to$0.0\% & 0.5925 & 0.3925 & 0.1925 & 0.0000 & 47.8\%$\to$0.0\%\\
+$Z_2$ & 1.0000 & 1.0000 & 1.0000 & 0.0000 & 0.0\%$\to$0.0\% & 1.0000 & 1.0000 & 1.0000 & 0.0000 & 0.0\%$\to$0.0\%\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=0.72\textwidth]{../figs/e4_component_ablation.pdf}
+\caption{E4 leave-one-out ablation vs.\ $N_3$ (dashed: 10.4\% DLD reference).}\label{fig:e4}
+\end{figure}
+
+\section{Related Work}
+\emph{Data loss in mobile apps.} Shan et al.\ detect resume errors statically~\cite{shan2016}; Data Loss Detector compares GUI state around a neutral interruption across 110 bugs in 48 apps with some false alarms~\cite{riganelli2020,riganelli2019}; iFixDataloss adds repairs~\cite{guo2022}. We adopt this neutral oracle as B2; none checks server effects, identity, repeated resumption, device switch or cut enumeration.
+
+\emph{Resume contracts and durable execution.} A recent preprint defines framework resume contracts (prefix continuation, exactly-once effects) via ledger oracles~\cite{resume2026}; it is unreviewed and non-metamorphic, though MR1 and MR4 mirror those properties. Temporal and DBOS recover from crashes~\cite{temporal,dbos}, rather than testing user save-and-restore, and can serve as SUTs.
+
+\emph{Interrupted vs.\ continuous execution.} Surbatovich et al.\ formalize prefix equivalence and sufficient checkpoints without minimality or idempotent I/O~\cite{surbatovich2020}; see also~\cite{dahiya2018}. We adapt this to workflows with identity and operation IDs.
+
+\emph{Metamorphic testing of stateful systems.} Surveys appear in~\cite{chen2018,segura2016}; Chan et al.\ test middleware across checkpoints~\cite{chan2006}, and MST-wi targets web security~\cite{mstwi}. None addresses save-and-restore or boundary-state sufficiency.
+
+\emph{Fuzzing data-intensive programs.} BigFuzz abstracts dataflows via executable specifications and dataflow-guided error mutation~\cite{zhang2020}, assuming stateless deterministic operators; our random-cut baseline acts as a stand-in, leaving coverage-guided relation fuzzing as future work.
+
+\section{Threats to Validity and Conclusion}
+\emph{Construct validity} rests on whether our relations and noise reflect resumption; we pair $\mathrm{Obs}_{N_3}$ with \code{diff\_\allowbreak{}fields}, guard \code{is\_\allowbreak{}mr5\_\allowbreak{}applicable}, and verify 0/17 fault masking. \emph{Internal validity} keeps \code{sut/} immutable, removes two equivalents over 50 inputs, and locks SHA-256 configs. \emph{External validity} covers two modelled Python/SQLite workflows and 34 wrapper mutants. \emph{Conclusion validity} uses Wilcoxon, $\hat{A}_{12}$, Wilson CIs, Holm correction, 120-round E1 stress checks, and 30-seed audits ($p_{\mathrm{Holm}}=0.0345$). Overall, $B_k=(I,D,P,R)$ yields 38.63\%--39.71\% structural snapshots and five relations achieving 100.00\% kills with 0.00\% normalized false alarms. Future work will rank step/field root causes and test durable engines.
+
+\bibliographystyle{splncs04}
+\bibliography{references}
+\end{document}
