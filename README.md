@@ -6,11 +6,14 @@
 
 ## Tài liệu Đọc & Báo cáo
 
-Ba tài liệu chính trong thư mục `docs/`:
+Bản thảo bài báo chính nằm tại **[paper/paper.pdf](paper/paper.pdf)** (8 trang CCIS, kèm mã nguồn [paper/paper.tex](paper/paper.tex)). Toàn bộ **10 tệp tài liệu kỹ thuật** hỗ trợ trong thư mục `docs/`:
 
 1. **[Đặc tả Kỹ thuật Mục 1 (`SPEC_Section1.pdf`)](docs/SPEC_Section1.pdf)**: Chốt hai quy trình mẫu (Workflow A, B), tập điểm cắt hợp lệ, chuẩn hóa `N0–N3`, bộ quan hệ biến hình và schema 17 cột `data/runs.csv`.
-2. **[Báo cáo Kỹ thuật E1 (`E1_Bao_cao_Nop.pdf`)](docs/E1_Bao_cao_Nop.pdf)**: Giải trình chi tiết mô hình toán học của trạng thái biên $B_k = (I, D, P, R)$, kiến trúc mô phỏng Python (`SubmissionStore`, `SQLiteLedger`) và phân tích từng bước trên 4 kịch bản mẫu.
-3. **[Tổng hợp Kết quả & Nháp Approach E1 (`E1_Results_Summary.md`)](docs/E1_Results_Summary.md)**: Bảng số liệu `tables/e1.csv`, tỉ lệ kích thước snapshot, 4 phản ví dụ tối thiểu và đoạn nháp mục *Approach & Results (RQ1)*.
+2. **[Báo cáo Kỹ thuật E1 (`E1_Bao_cao_Nop.pdf`)](docs/E1_Bao_cao_Nop.pdf)** *(bản nguồn [`E1_Bao_cao_Nop.md`](docs/E1_Bao_cao_Nop.md))*: Giải trình chi tiết mô hình toán học của trạng thái biên $B_k = (I, D, P, R)$, kiến trúc mô phỏng Python (`SubmissionStore`, `SQLiteLedger`) và phân tích từng bước trên 4 kịch bản mẫu.
+3. **[Tổng hợp Kết quả E1 (`E1_Results_Summary.md`)](docs/E1_Results_Summary.md)**: Số liệu `tables/e1*.csv`, kiểm chứng stress 120 vòng (`tables/e1_stress_120.csv`), 4 phản ví dụ tối thiểu và đoạn nháp *Approach & Results (RQ1)*.
+4. **[Tổng hợp Kết quả E2 (`E2_Results_Summary.md`)](docs/E2_Results_Summary.md)** & **[Giải thích Chi tiết E2 (`E2_Giai_Thich_Chi_Tiet.md`)](docs/E2_Giai_Thich_Chi_Tiet.md)**: Kết quả 34 mutant hợp lệ (`MR` vs `B1`, `B2`, `B4`), ablation `MR2–MR5` và kiểm định Wilcoxon/A12/Holm.
+5. **[Tổng hợp Kết quả E3 (`E3_Results_Summary.md`)](docs/E3_Results_Summary.md)** & **[Giải thích Chi tiết E3 (`E3_Giai_Thich_Chi_Tiet.md`)](docs/E3_Giai_Thich_Chi_Tiet.md)**: So sánh chiến lược `S1` (phân lớp) vs `S2` (ngẫu nhiên) trên 5 seeds và audit 30 seeds.
+6. **[Tổng hợp Kết quả E4 (`E4_Results_Summary.md`)](docs/E4_Results_Summary.md)** & **[Giải thích Chi tiết E4 (`E4_Giai_Thich_Chi_Tiet.md`)](docs/E4_Giai_Thich_Chi_Tiet.md)**: Ma trận 24 ô chuẩn hóa `N0–N3 × Z0–Z2`, profile ablation và kiểm tra an toàn 17 mutant.
 
 ---
 
