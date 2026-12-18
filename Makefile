@@ -4,7 +4,7 @@ OUT ?= data/runs.csv
 
 PY_FILES := $(shell find sut mr gen mut base exp tests -name '*.py' | sort)
 
-.PHONY: init-csv check test mr1 pilot e1 stress-e1 e2 e3 e4 spec clean
+.PHONY: init-csv check test mr1 pilot e1 stress-e1 e2 e3 stress-e3 e4 spec clean
 
 init-csv:
 	$(PYTHON) -m exp.schema --init $(OUT)
@@ -34,6 +34,9 @@ e2:
 
 e3:
 	$(PYTHON) -m exp.e3 --config $(CONFIG) --out $(OUT)
+
+stress-e3:
+	$(PYTHON) -X dev -m exp.e3_stress --config $(CONFIG) --out tables/e2_e3_multiseed_ranking.csv
 
 e4:
 	$(PYTHON) -m exp.e4 --config $(CONFIG) --out $(OUT)

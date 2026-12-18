@@ -1,0 +1,3 @@
+strategy,config_label,n_mutants,n_seeds,budget,kr_10,kr_25,kr_50,kr_100,kr_300,auc_norm,median_mutant_rtk,mean_mutant_rtk,pooled_median_rtk
+S1,MR,34,5,300,0.8294,1.0,1.0,1.0,1.0,0.9762,2.5,5.19,3.0
+S2,B3,34,5,300,0.8059,0.9059,0.9529,1.0,1.0,0.9631,2.0,8.49,2.0
