@@ -1,6 +1,6 @@
 # Tổng hợp Kết quả Thực nghiệm E1 (RQ1 — Boundary-State Sufficiency)
 
-* **Tái lập bằng một lệnh:** `make e1` (sử dụng cấu hình [configs/default.yaml](../configs/default.yaml))
+* **Tái lập bằng một lệnh:** `make e1` (sử dụng cấu hình [configs/freeze.yaml](../configs/freeze.yaml))
 * **Dữ liệu nguồn:** [data/runs.csv](../data/runs.csv) (`814` dòng bản ghi `exp=E1`), [tables/e1.csv](../tables/e1.csv), [tables/e1_snapshot_by_cut.csv](../tables/e1_snapshot_by_cut.csv), [tables/e1_counterexamples.csv](../tables/e1_counterexamples.csv)
 
 ---
@@ -68,3 +68,18 @@ Mọi tỉ lệ đều tính bằng **trung bình của tỉ số từng điểm
 ## 4. Đoạn nháp cho Mục Approach & Results (RQ1)
 
 > **Boundary-State Sufficiency (RQ1).** Across 38 exhaustive single-cut schedules over 5 randomized inputs per workflow (23 cuts in Workflow A covering `has_dependents` branching; 15 cuts in Workflow B), saving $B_k = (I, D, P, R)$ yielded **0 violations** under `MR1`, `MR3`, `MR4`, and `MR5` with environment normalization `N3`, and satisfied two-step `Restore ∘ Save` idempotence with **0 violations**. On average across cuts, serialized $B_k$ consumed **39.71%** of structural session state in Workflow A (**28.01%** when including the 1.5 KB raw upload buffer) and **38.63%** of structural session state in Workflow B (**30.18%** when including the live warehouse inventory view). Ablation demonstrated clean orthogonality across relations: omitting `(D)` or `(P)` triggered `MR1` violations (`78.26%` pre-commit data loss and `100%` step/control error in A; `66.67%` and `100%` in B), omitting `(I)` passed `MR1`/`MR5` but was caught on `100%` of cuts by `MR3` (`cross_user_restore_allowed`), and omitting `(R)` passed `MR1`/`MR3`/`MR5` but triggered `MR4` duplicate-effect violations on `100%` of post-commit cuts (`5/23` in A; `5/15` in B).
+
+---
+
+## 5. Kiểm chứng Bền vững qua Vòng lặp Xoay vòng 120 Vòng (`make stress-e1`)
+
+* **Nguồn log chi tiết:** [tables/e1_stress_120.csv](../tables/e1_stress_120.csv) (`120` vòng xoay seed `20262204..20380847`, chạy dưới `python -X dev`).
+* **Tổng số phép kiểm tra:** **`106,165` checks** (gồm `MR1–MR4`, `MR5` trên các tập con bật $\ge 2$ thành phần biên, lũy đẳng 2× và 3×, toàn bộ $2^4 - 1 = 15$ tập con thiếu của $B_k$, trường hợp biên đối nghịch Unicode/IEEE-754/trùng SKU, bảo toàn số dư & tồn kho SQLite, tính đơn điệu chuẩn hóa `N0..N3` và kiểm tra lặp lại).
+* **Kết quả:** **`0` lỗi (bugs)**, **`0` cảnh báo tài nguyên (warnings)**, **`0` flakiness** (`120/120` vòng đạt tuyệt đối).
+
+| Chỉ số kích thước (`B_full` / `save-all` qua 120 seed) | Min | Mean | Max | Std |
+| :--- | :---: | :---: | :---: | :---: |
+| **Workflow A — Structural Ratio** | `0.3790` | **`0.3913`** | `0.4036` | `0.0054` |
+| **Workflow A — Buffered Ratio** | `0.2665` | **`0.2758`** | `0.2852` | `0.0041` |
+| **Workflow B — Structural Ratio** | `0.3617` | **`0.3786`** | `0.3944` | `0.0063` |
+| **Workflow B — Buffered Ratio** | `0.2715` | **`0.2915`** | `0.3049` | `0.0078` |

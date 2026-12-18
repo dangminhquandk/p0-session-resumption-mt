@@ -122,6 +122,36 @@ def append_records(path: Path, records: Iterable[RunRecord]) -> None:
             writer.writerow(record.to_row())
 
 
+_EXP_ORDER: dict[str, int] = {"E1": 1, "E2": 2, "E3": 3, "E4": 4}
+
+
+def rewrite_runs_csv_for_exp(path: Path, exp_name: str, exp_records: Iterable[RunRecord]) -> None:
+    """Idempotently replace all ``exp == exp_name`` rows in ``path`` while keeping canonical E1..E4 order."""
+    init_runs_csv(path, overwrite=False)
+    validate_runs_csv_header(path)
+
+    preserved_rows: list[list[str]] = []
+    with path.open("r", newline="", encoding="utf-8") as handle:
+        reader = csv.reader(handle)
+        header = next(reader)
+        if tuple(header) != RUNS_CSV_COLUMNS:
+            raise ValueError(f"Unexpected header in {path}: {header}")
+        for row in reader:
+            if row and row[0] != exp_name:
+                preserved_rows.append(row)
+
+    new_rows = [rec.to_row() for rec in exp_records]
+    all_rows = preserved_rows + new_rows
+    all_rows.sort(key=lambda r: _EXP_ORDER.get(r[0], 99))
+
+    with path.open("w", newline="", encoding="utf-8") as handle:
+        writer = csv.writer(handle)
+        writer.writerow(RUNS_CSV_COLUMNS)
+        writer.writerows(all_rows)
+
+    validate_runs_csv_header(path)
+
+
 def validate_config(path: Path) -> dict[str, Any]:
     """Validate draft experiment YAML configuration and workflow cut definitions."""
     if not path.exists():

@@ -10,6 +10,7 @@ import pytest
 import yaml
 
 from exp.e1 import run_e1
+from exp.e1_stress import run_stress_loop
 from exp.schema import RUNS_CSV_COLUMNS, RunRecord, init_runs_csv
 from gen.cuts import get_valid_cuts, validate_cuts_against_config
 from gen.inputs import generate_inputs
@@ -261,6 +262,16 @@ def test_run_e1_idempotent_and_preserves_other_experiments(tmp_path: Path) -> No
     assert any(r[0] == "E2" and r[2] == "M01_1" for r in rows_after_2[1:])
 
 
+def test_docs_have_no_personal_absolute_paths() -> None:
+    """Verify markdown docs use relative paths without leaking personal machine directories."""
+    for md_path in (
+        PROJECT_ROOT / "README.md",
+        PROJECT_ROOT / "docs" / "E1_Results_Summary.md",
+    ):
+        text = md_path.read_text(encoding="utf-8")
+        assert "/Users/" not in text, f"Found hardcoded /Users/ path in {md_path}"
+
+
 def test_continuous_reference_deterministic() -> None:
     """Verify run_continuous returns deterministic normalized Obs across runs."""
     inp = generate_inputs("B", 1, seed=20261207)[0]
@@ -286,3 +297,19 @@ def test_validate_cuts_against_config_and_mr2_structural_bytes() -> None:
     assert res_mr2.killed == 0
     assert res_mr2.structural_bytes > 0
     assert res_mr2.bk_bytes < res_mr2.structural_bytes <= res_mr2.save_all_bytes
+
+
+def test_stress_loop_5_rounds_zero_bugs(tmp_path: Path) -> None:
+    """Run a 5-round rotating stress sweep verifying 0 bugs and valid CSV output."""
+    out_csv = tmp_path / "stress_5.csv"
+    rows, total_checks, total_bugs = run_stress_loop(
+        rounds=5,
+        base_seed=20261207,
+        config_path=PROJECT_ROOT / "configs" / "default.yaml",
+        out_csv=out_csv,
+        verbose=False,
+    )
+    assert len(rows) == 5
+    assert total_checks > 3000
+    assert total_bugs == 0
+    assert out_csv.exists()
