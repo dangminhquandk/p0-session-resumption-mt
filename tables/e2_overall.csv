@@ -1,0 +1,5 @@
+config,n_mutants,killed,kill_rate,kill_rate_pct,golden_false_alarms,mean_runs_to_kill_killed,median_runs_to_kill_killed,total_runs_executed
+MR,34,34,1.0,100.00%,0,5.24,3.0,178
+B1,34,0,0.0,0.00%,0,0.0,0.0,1700
+B2,34,15,0.4412,44.12%,0,1.87,2.0,5728
+B4,34,18,0.5294,52.94%,0,1.83,2.0,4833

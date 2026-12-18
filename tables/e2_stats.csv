@@ -1,0 +1,7 @@
+comparison,metric,n_mutants,mr_mean,baseline_mean,wilcoxon_stat,p_value,p_value_holm,a12,threshold_a12,meets_a12_threshold,significant_005
+MR vs B1,kill_rate,34,1.0,0.0,0.0,1e-08,2e-08,1.0,0.64,1,1
+MR vs B2,kill_rate,34,1.0,0.4412,0.0,1.307e-05,2.614e-05,0.7794,0.64,1,1
+MR vs B4,kill_rate,34,1.0,0.5294,0.0,6.334e-05,6.334e-05,0.7353,0.64,1,1
+MR vs B1,runs_to_kill_censored,34,-5.2353,-301.0,0.0,3.4e-07,1.03e-06,1.0,0.64,1,1
+MR vs B2,runs_to_kill_censored,34,-5.2353,-169.0294,1.0,0.00010163,0.00020326,0.6791,0.64,1,1
+MR vs B4,runs_to_kill_censored,34,-5.2353,-142.6176,0.0,0.00042626,0.00042626,0.6107,0.64,0,1

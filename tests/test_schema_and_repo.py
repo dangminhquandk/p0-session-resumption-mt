@@ -99,8 +99,8 @@ def test_docs_have_no_personal_absolute_paths() -> None:
 
 
 def test_day1_experiment_scaffolds_run_cleanly() -> None:
-    """Pending experiment scaffold CLIs exp.e2..exp.e4 validate config/CSV and exit 0."""
-    for mod in ("exp.e2", "exp.e3", "exp.e4"):
+    """Pending experiment scaffold CLIs exp.e3..exp.e4 validate config/CSV and exit 0."""
+    for mod in ("exp.e3", "exp.e4"):
         proc = subprocess.run(
             [sys.executable, "-m", mod, "--config", "configs/default.yaml", "--out", "data/runs.csv"],
             cwd=PROJECT_ROOT,
