@@ -12,10 +12,17 @@ from typing import Any
 from scipy import stats as scipy_stats
 import yaml
 
-from base.baselines import check_b2_dld_style, evaluate_config_on_target, execute_mr_schedule
+from base.baselines import check_b2_dld_style, execute_mr_schedule
+from exp.e2 import _EXPECTED_LOCALIZATION_SPEC
 from exp.plots import plot_e4_component_ablation, plot_e4_false_alarms
 from exp.schema import RunRecord, rewrite_runs_csv_for_exp
-from exp.stats import holm_step_down, two_proportion_z_test, wilson_ci
+from exp.stats import (
+    exact_mcnemar_test,
+    holm_step_down,
+    paired_proportion_diff_ci,
+    two_proportion_z_test,
+    wilson_ci,
+)
 from gen.cuts import validate_cuts_against_config
 from gen.inputs import generate_inputs
 from gen.schedules import InterruptionSchedule, generate_s1_schedules
@@ -55,6 +62,7 @@ E4_TABLE_COLUMNS: tuple[str, ...] = (
 E4_STATS_COLUMNS: tuple[str, ...] = (
     "family",
     "comparison",
+    "test_method",
     "oracle",
     "noise_level",
     "norm_level",
@@ -64,6 +72,11 @@ E4_STATS_COLUMNS: tuple[str, ...] = (
     "k2_or_ref",
     "n2",
     "rate2_or_ref",
+    "diff_rate",
+    "ci_low",
+    "ci_high",
+    "mcnemar_b",
+    "mcnemar_c",
     "z_stat",
     "p_value",
     "p_value_holm",
@@ -75,15 +88,33 @@ E4_SAFETY_COLUMNS: tuple[str, ...] = (
     "operator_id",
     "workflow",
     "fault_class",
+    "noise_level",
     "n0_killed",
     "n0_runs_to_kill",
     "n0_mr_violated",
     "n0_diff_fields",
+    "n0_noise_polluted",
     "n3_killed",
     "n3_runs_to_kill",
     "n3_mr_violated",
     "n3_diff_fields",
+    "golden_same_sched_n3_fa",
+    "biz_fault_attributed",
     "masked_by_n3",
+)
+
+E4_MASKING_SUMMARY_COLUMNS: tuple[str, ...] = (
+    "noise_level",
+    "n_mutants",
+    "genuine_detected",
+    "masked_count",
+    "fault_masking_rate",
+    "masking_wilson_ci_low",
+    "masking_wilson_ci_high",
+    "n0_noise_polluted_count",
+    "golden_mr_n3_fa_rate",
+    "golden_mr_n3_fa_ci_low",
+    "golden_mr_n3_fa_ci_high",
 )
 
 E4_COMPONENT_ABLATION_COLUMNS: tuple[str, ...] = (
@@ -192,8 +223,8 @@ def _evaluate_norm_cell(
     n_per_wf: int,
     dld_ref: float,
     record_runs: bool,
-) -> tuple[dict[str, Any], dict[str, Any], list[RunRecord]]:
-    """Evaluate one (oracle, noise_level, norm_profile) cell and return (cell_row, ablation_row, run_records)."""
+) -> tuple[dict[str, Any], dict[str, Any], list[RunRecord], list[int]]:
+    """Evaluate one (oracle, noise_level, norm_profile) cell and return (cell_row, ablation_row, run_records, alarm_vec)."""
     fa_by_wf: dict[str, int] = {"A": 0, "B": 0}
     same_seed_flips = 0
     env_resample_flips = 0
@@ -205,6 +236,7 @@ def _evaluate_norm_cell(
         "unordered_lists": 0,
     }
     records: list[RunRecord] = []
+    alarm_vec: list[int] = []
 
     for wf_idx, wf in enumerate(("A", "B")):
         wf_offset = wf_idx * 1000
@@ -218,6 +250,7 @@ def _evaluate_norm_cell(
                 noise_seed=noise_seed,
             )
             fa_by_wf[wf] += k1
+            alarm_vec.append(int(k1))
             spurious_field_counts.append(len(diffs))
             for comp in classify_spurious_diff_components(diffs):
                 comp_counts[comp] += 1
@@ -335,30 +368,33 @@ def _evaluate_norm_cell(
             f"Expected 0 false alarms under N3 for ({oracle}, {noise_level}), got {fa_total}"
         )
 
-    return cell_row, ablation_row, records
+    return cell_row, ablation_row, records, alarm_vec
 
 
-def _run_two_prop_family(
+def _run_paired_mcnemar_family(
     family: str,
-    pairs: list[tuple[str, str, str, str, dict[str, Any], dict[str, Any]]],
+    pairs: list[tuple[str, str, str, str, dict[str, Any], dict[str, Any], list[int], list[int]]],
     alternative: str = "greater",
 ) -> list[dict[str, Any]]:
-    """Run a family of pooled two-proportion z-tests with Holm correction."""
+    """Run paired Exact McNemar + Newcombe 95% CI family on identical schedules with Holm correction."""
     entries: list[dict[str, Any]] = []
     pvals: list[float] = []
-    for comp_label, oracle, z_lvl, norm_label, row1, row2 in pairs:
-        z_stat, p_val = two_proportion_z_test(
+    for comp_label, oracle, z_lvl, norm_label, row1, row2, vec1, vec2 in pairs:
+        mc_b, mc_c, mc_p = exact_mcnemar_test(vec1, vec2, alternative=alternative)
+        diff_r, ci_lo, ci_hi = paired_proportion_diff_ci(vec1, vec2, confidence=0.95)
+        z_stat, _ = two_proportion_z_test(
             row1["false_alarms_total"],
             row1["n_schedules_total"],
             row2["false_alarms_total"],
             row2["n_schedules_total"],
             alternative=alternative,
         )
-        pvals.append(p_val)
+        pvals.append(mc_p)
         entries.append(
             {
                 "family": family,
                 "comparison": comp_label,
+                "test_method": "exact_mcnemar",
                 "oracle": oracle,
                 "noise_level": z_lvl,
                 "norm_level": norm_label,
@@ -368,14 +404,54 @@ def _run_two_prop_family(
                 "k2_or_ref": row2["false_alarms_total"],
                 "n2": row2["n_schedules_total"],
                 "rate2_or_ref": row2["false_alarm_rate"],
+                "diff_rate": round(diff_r, 4),
+                "ci_low": round(ci_lo, 4),
+                "ci_high": round(ci_hi, 4),
+                "mcnemar_b": mc_b,
+                "mcnemar_c": mc_c,
                 "z_stat": round(z_stat, 4),
-                "p_value": round(p_val, 8),
+                "p_value": round(mc_p, 8),
             }
         )
     for entry, p_adj in zip(entries, holm_step_down(pvals)):
         entry["p_value_holm"] = round(p_adj, 8)
         entry["significant_005"] = int(p_adj < 0.05)
     return entries
+
+
+def _domain_matches(diff_fields: list[str], fault_class: str) -> bool:
+    _, domain_tokens = _EXPECTED_LOCALIZATION_SPEC[fault_class]
+    return any(
+        df == tok or (tok.endswith(".") and df.startswith(tok))
+        for df in diff_fields
+        for tok in domain_tokens
+    )
+
+
+def _evaluate_mutant_noisy_schedules(
+    spec: Any,
+    schedules: list[InterruptionSchedule],
+    noise_level: str,
+    norm_level: str,
+    base_noise_seed: int,
+) -> tuple[int, int, str, list[str], InterruptionSchedule | None, int, float]:
+    """Run mutant across ``schedules`` under deterministic per-schedule noise until first kill."""
+    mut_bf, mut_sf = spec.make_factories()
+    t0 = time.perf_counter()
+    for run_idx, sched in enumerate(schedules, start=1):
+        noise_seed = base_noise_seed + (run_idx - 1) * 17
+        bf, sf = make_noisy_factories(
+            noise_level,
+            noise_seed,
+            base_backend_factory=mut_bf,
+            base_session_factory=mut_sf,
+        )
+        res = execute_mr_schedule(sched, backend_factory=bf, session_factory=sf, norm_level=norm_level)
+        if res.killed:
+            elapsed_ms = (time.perf_counter() - t0) * 1000.0
+            return 1, run_idx, res.mr_violated, res.diff_fields, sched, noise_seed, elapsed_ms
+    elapsed_ms = (time.perf_counter() - t0) * 1000.0
+    return 0, 0, "", [], None, 0, elapsed_ms
 
 
 def run_e4(
@@ -417,11 +493,12 @@ def run_e4(
     cell_rows: list[dict[str, Any]] = []
     cell_lookup: dict[tuple[str, str, str], dict[str, Any]] = {}
     ablation_lookup: dict[tuple[str, str, str], dict[str, Any]] = {}
+    alarm_vec_lookup: dict[tuple[str, str, str], list[int]] = {}
 
     for oracle in ORACLES:
         for noise_level in noise_levels:
             for norm_level in norm_levels:
-                row, abl_row, cell_recs = _evaluate_norm_cell(
+                row, abl_row, cell_recs, alarm_vec = _evaluate_norm_cell(
                     oracle=oracle,
                     noise_level=noise_level,
                     norm_profile=norm_level,
@@ -434,12 +511,13 @@ def run_e4(
                 cell_rows.append(row)
                 cell_lookup[(oracle, noise_level, norm_level)] = row
                 ablation_lookup[(oracle, noise_level, norm_level)] = abl_row
+                alarm_vec_lookup[(oracle, noise_level, norm_level)] = alarm_vec
                 e4_records.extend(cell_recs)
 
             for prof in ablation_profiles:
                 if (oracle, noise_level, prof) in ablation_lookup:
                     continue
-                _, abl_row, _ = _evaluate_norm_cell(
+                _, abl_row, _, alarm_vec = _evaluate_norm_cell(
                     oracle=oracle,
                     noise_level=noise_level,
                     norm_profile=prof,
@@ -450,6 +528,7 @@ def run_e4(
                     record_runs=False,
                 )
                 ablation_lookup[(oracle, noise_level, prof)] = abl_row
+                alarm_vec_lookup[(oracle, noise_level, prof)] = alarm_vec
 
     ablation_rows: list[dict[str, Any]] = [
         ablation_lookup[(oracle, noise_level, prof)]
@@ -472,44 +551,24 @@ def run_e4(
     # Statistical comparisons (3 families with Holm correction)
     stats_rows: list[dict[str, Any]] = []
 
-    # Family 1: N0 vs N3 (alternative="greater") across {MR, B2} x {Z0, Z1, Z2}
-    fam1_entries: list[dict[str, Any]] = []
-    fam1_pvals: list[float] = []
-    for oracle in ORACLES:
-        for z_lvl in noise_levels:
-            r0 = cell_lookup[(oracle, z_lvl, "N0")]
-            r3 = cell_lookup[(oracle, z_lvl, "N3")]
-            z_stat, p_val = two_proportion_z_test(
-                r0["false_alarms_total"],
-                r0["n_schedules_total"],
-                r3["false_alarms_total"],
-                r3["n_schedules_total"],
-                alternative="greater",
-            )
-            fam1_pvals.append(p_val)
-            fam1_entries.append(
-                {
-                    "family": "N0_vs_N3",
-                    "comparison": f"{oracle} {z_lvl}: N0 vs N3",
-                    "oracle": oracle,
-                    "noise_level": z_lvl,
-                    "norm_level": "N0_vs_N3",
-                    "k1": r0["false_alarms_total"],
-                    "n1": r0["n_schedules_total"],
-                    "rate1": r0["false_alarm_rate"],
-                    "k2_or_ref": r3["false_alarms_total"],
-                    "n2": r3["n_schedules_total"],
-                    "rate2_or_ref": r3["false_alarm_rate"],
-                    "z_stat": round(z_stat, 4),
-                    "p_value": round(p_val, 8),
-                }
-            )
-    for entry, p_adj in zip(fam1_entries, holm_step_down(fam1_pvals)):
-        entry["p_value_holm"] = round(p_adj, 8)
-        entry["significant_005"] = int(p_adj < 0.05)
-        stats_rows.append(entry)
+    # Family 1: N0 vs N3 (paired exact McNemar, alternative="greater") across {MR, B2} x {Z0, Z1, Z2}
+    fam1_pairs = [
+        (
+            f"{oracle} {z_lvl}: N0 vs N3",
+            oracle,
+            z_lvl,
+            "N0_vs_N3",
+            cell_lookup[(oracle, z_lvl, "N0")],
+            cell_lookup[(oracle, z_lvl, "N3")],
+            alarm_vec_lookup[(oracle, z_lvl, "N0")],
+            alarm_vec_lookup[(oracle, z_lvl, "N3")],
+        )
+        for oracle in ORACLES
+        for z_lvl in noise_levels
+    ]
+    stats_rows.extend(_run_paired_mcnemar_family("N0_vs_N3", fam1_pairs, alternative="greater"))
 
-    # Family 2: MR vs B2 in the same (Z, N) cell (two-sided)
+    # Family 2: MR vs B2 in the same (Z, N) cell (two-sided independent two-proportion z-test)
     fam2_entries: list[dict[str, Any]] = []
     fam2_pvals: list[float] = []
     for z_lvl in noise_levels:
@@ -528,6 +587,7 @@ def run_e4(
                 {
                     "family": "MR_vs_B2_same_cell",
                     "comparison": f"{z_lvl}/{n_lvl}: MR vs B2",
+                    "test_method": "two_prop_z",
                     "oracle": "MR_vs_B2",
                     "noise_level": z_lvl,
                     "norm_level": n_lvl,
@@ -537,6 +597,11 @@ def run_e4(
                     "k2_or_ref": rb2["false_alarms_total"],
                     "n2": rb2["n_schedules_total"],
                     "rate2_or_ref": rb2["false_alarm_rate"],
+                    "diff_rate": round(rmr["false_alarm_rate"] - rb2["false_alarm_rate"], 4),
+                    "ci_low": "",
+                    "ci_high": "",
+                    "mcnemar_b": "",
+                    "mcnemar_c": "",
                     "z_stat": round(z_stat, 4),
                     "p_value": round(p_val, 8),
                 }
@@ -562,6 +627,7 @@ def run_e4(
                 {
                     "family": "N3_vs_DLD_10_4_ref",
                     "comparison": f"{oracle} {z_lvl} N3 vs {dld_ref:.1%}",
+                    "test_method": "one_prop_z",
                     "oracle": oracle,
                     "noise_level": z_lvl,
                     "norm_level": "N3",
@@ -571,6 +637,11 @@ def run_e4(
                     "k2_or_ref": f"ref_{dld_ref:.3f}",
                     "n2": r3["n_schedules_total"],
                     "rate2_or_ref": dld_ref,
+                    "diff_rate": round(r3["false_alarm_rate"] - dld_ref, 4),
+                    "ci_low": r3["wilson_ci_low"],
+                    "ci_high": r3["wilson_ci_high"],
+                    "mcnemar_b": "",
+                    "mcnemar_c": "",
                     "z_stat": round(z_stat, 4),
                     "p_value": round(p_val, 8),
                 }
@@ -580,7 +651,7 @@ def run_e4(
         entry["significant_005"] = int(p_adj < 0.05)
         stats_rows.append(entry)
 
-    # Component-wise ablation stats: stepwise marginal + leave-one-out necessity
+    # Component-wise ablation stats: paired Exact McNemar on stepwise marginal + leave-one-out necessity
     stepwise_pairs = [
         (
             f"{oracle} {z_lvl}: {n_hi} vs {n_lo}",
@@ -589,6 +660,8 @@ def run_e4(
             f"{n_hi}_vs_{n_lo}",
             ablation_lookup[(oracle, z_lvl, n_hi)],
             ablation_lookup[(oracle, z_lvl, n_lo)],
+            alarm_vec_lookup[(oracle, z_lvl, n_hi)],
+            alarm_vec_lookup[(oracle, z_lvl, n_lo)],
         )
         for oracle in ORACLES
         for z_lvl in noise_levels
@@ -603,13 +676,21 @@ def run_e4(
             f"{prof}_vs_N3",
             ablation_lookup[(oracle, z_lvl, prof)],
             ablation_lookup[(oracle, z_lvl, "N3")],
+            alarm_vec_lookup[(oracle, z_lvl, prof)],
+            alarm_vec_lookup[(oracle, z_lvl, "N3")],
         )
         for oracle in ORACLES
         for z_lvl in noise_levels
         for prof in loo_profiles
     ]
-    component_stats_rows = _run_two_prop_family("stepwise_marginal", stepwise_pairs, alternative="greater") + _run_two_prop_family(
-        "leave_one_out_necessity", loo_pairs, alternative="greater"
+    component_stats_rows = _run_paired_mcnemar_family(
+        "stepwise_marginal",
+        stepwise_pairs,
+        alternative="greater",
+    ) + _run_paired_mcnemar_family(
+        "leave_one_out_necessity",
+        loo_pairs,
+        alternative="greater",
     )
     for row_cs in component_stats_rows:
         if row_cs["family"] == "leave_one_out_necessity" and row_cs["noise_level"] == "Z2":
@@ -623,83 +704,135 @@ def run_e4(
                     f"Expected Z2 {oracle}/{prof} false alarms > 10.4% DLD ref, got {z2_row['false_alarm_rate']}"
                 )
 
-    # Safety check: re-run E2 at N0 vs N3 on half of valid mutants (17 of 34)
+    # Full 102-combination fault-masking check: ALL 34 valid mutants x {Z0, Z1, Z2}
     n_screen = int(cfg.get("e2_screening_inputs", 50))
     n_eval = int(cfg.get("e2_eval_inputs", 50))
     _, valid_mutants = screen_all_mutants(n_inputs=n_screen, base_seed=base_seed, norm_level="N3")
-    half_mutants = valid_mutants[::2]
     eval_inputs = {
         "A": generate_inputs("A", n_eval, seed=base_seed + 2100),
         "B": generate_inputs("B", n_eval, seed=base_seed + 2200),
     }
     eval_wf_seeds = {"A": base_seed + 2100, "B": base_seed + 2200}
+    eval_schedules = {
+        wf: generate_s1_schedules(wf, eval_inputs[wf], budget=budget, seed=eval_wf_seeds[wf])
+        for wf in ("A", "B")
+    }
 
     safety_rows: list[dict[str, Any]] = []
-    for spec in half_mutants:
-        bf, sf = spec.make_factories()
-        wf = spec.workflow
-        out_n0 = evaluate_config_on_target(
-            config_name="MR",
-            workflow_id=wf,
-            inputs=eval_inputs[wf],
-            budget=budget,
-            seed=eval_wf_seeds[wf],
-            backend_factory=bf,
-            session_factory=sf,
-            norm_level="N0",
-        )
-        out_n3 = evaluate_config_on_target(
-            config_name="MR",
-            workflow_id=wf,
-            inputs=eval_inputs[wf],
-            budget=budget,
-            seed=eval_wf_seeds[wf],
-            backend_factory=bf,
-            session_factory=sf,
-            norm_level="N3",
-        )
-        masked = int(out_n0.killed == 1 and out_n3.killed == 0)
-        safety_rows.append(
+    for z_idx, z_lvl in enumerate(noise_levels):
+        for m_idx, spec in enumerate(valid_mutants):
+            wf = spec.workflow
+            scheds = eval_schedules[wf]
+            base_noise_seed = base_seed + 950_000 + z_idx * 50_000 + m_idx * 100
+
+            n0_k, n0_rtk, n0_mr, n0_diffs, _, _, n0_ms = _evaluate_mutant_noisy_schedules(
+                spec=spec,
+                schedules=scheds,
+                noise_level=z_lvl,
+                norm_level="N0",
+                base_noise_seed=base_noise_seed,
+            )
+            n3_k, n3_rtk, n3_mr, n3_diffs, kill_sched, kill_noise_seed, n3_ms = _evaluate_mutant_noisy_schedules(
+                spec=spec,
+                schedules=scheds,
+                noise_level=z_lvl,
+                norm_level="N3",
+                base_noise_seed=base_noise_seed,
+            )
+
+            n0_noise_polluted = int(bool(classify_spurious_diff_components(n0_diffs)))
+            golden_same_fa = 0
+            if kill_sched is not None:
+                golden_same_fa, _, _, _ = _run_golden_schedule(
+                    oracle="MR",
+                    sched=kill_sched,
+                    noise_level=z_lvl,
+                    norm_level="N3",
+                    noise_seed=kill_noise_seed,
+                )
+            biz_attributed = int(n3_k == 1 and _domain_matches(n3_diffs, spec.fault_class))
+            genuine_detected = int(n3_k == 1 and golden_same_fa == 0 and biz_attributed == 1)
+            masked = int(1 - genuine_detected)
+
+            safety_rows.append(
+                {
+                    "mutant_id": spec.mutant_id,
+                    "operator_id": spec.operator_id,
+                    "workflow": wf,
+                    "fault_class": spec.fault_class,
+                    "noise_level": z_lvl,
+                    "n0_killed": n0_k,
+                    "n0_runs_to_kill": n0_rtk,
+                    "n0_mr_violated": n0_mr,
+                    "n0_diff_fields": ";".join(n0_diffs),
+                    "n0_noise_polluted": n0_noise_polluted,
+                    "n3_killed": n3_k,
+                    "n3_runs_to_kill": n3_rtk,
+                    "n3_mr_violated": n3_mr,
+                    "n3_diff_fields": ";".join(n3_diffs),
+                    "golden_same_sched_n3_fa": golden_same_fa,
+                    "biz_fault_attributed": biz_attributed,
+                    "masked_by_n3": masked,
+                }
+            )
+            for n_lvl, k_v, rtk_v, mr_v, diffs_v, ms_v in (
+                ("N0", n0_k, n0_rtk, n0_mr, n0_diffs, n0_ms),
+                ("N3", n3_k, n3_rtk, n3_mr, n3_diffs, n3_ms),
+            ):
+                e4_records.append(
+                    RunRecord(
+                        exp="E4",
+                        workflow=wf,
+                        mutant_id=spec.mutant_id,
+                        config="MR_safety",
+                        strategy="S1",
+                        seed=base_noise_seed,
+                        schedule_id=kill_sched.schedule_id if (n_lvl == "N3" and kill_sched is not None) else f"safety_{wf}_{z_lvl}_{n_lvl}",
+                        cut_k=",".join(str(k) for k in kill_sched.cut_chain) if (n_lvl == "N3" and kill_sched is not None) else "",
+                        cut_class=kill_sched.cut_class if (n_lvl == "N3" and kill_sched is not None) else "",
+                        n_interrupts=kill_sched.n_interrupts if (n_lvl == "N3" and kill_sched is not None) else 0,
+                        killed=k_v,
+                        mr_violated=mr_v,
+                        diff_fields=";".join(diffs_v),
+                        runs_to_kill=rtk_v,
+                        time_ms=ms_v,
+                        norm_level=n_lvl,
+                        noise_level=z_lvl,
+                    )
+                )
+
+    masking_summary_rows: list[dict[str, Any]] = []
+    for scope_label, subset in [
+        *[(z_lvl, [r for r in safety_rows if r["noise_level"] == z_lvl]) for z_lvl in noise_levels],
+        ("ALL", safety_rows),
+    ]:
+        n_m = len(subset)
+        masked_c = sum(r["masked_by_n3"] for r in subset)
+        genuine_c = n_m - masked_c
+        m_lo, m_hi = wilson_ci(masked_c, n_m, confidence=0.95)
+        n0_poll = sum(r["n0_noise_polluted"] for r in subset)
+        if scope_label == "ALL":
+            g_fa = sum(cell_lookup[("MR", z_lvl, "N3")]["false_alarms_total"] for z_lvl in noise_levels)
+            g_n = sum(cell_lookup[("MR", z_lvl, "N3")]["n_schedules_total"] for z_lvl in noise_levels)
+        else:
+            g_fa = cell_lookup[("MR", scope_label, "N3")]["false_alarms_total"]
+            g_n = cell_lookup[("MR", scope_label, "N3")]["n_schedules_total"]
+        g_lo, g_hi = wilson_ci(g_fa, g_n, confidence=0.95)
+        masking_summary_rows.append(
             {
-                "mutant_id": spec.mutant_id,
-                "operator_id": spec.operator_id,
-                "workflow": wf,
-                "fault_class": spec.fault_class,
-                "n0_killed": out_n0.killed,
-                "n0_runs_to_kill": out_n0.runs_to_kill,
-                "n0_mr_violated": out_n0.mr_violated,
-                "n0_diff_fields": ";".join(out_n0.diff_fields),
-                "n3_killed": out_n3.killed,
-                "n3_runs_to_kill": out_n3.runs_to_kill,
-                "n3_mr_violated": out_n3.mr_violated,
-                "n3_diff_fields": ";".join(out_n3.diff_fields),
-                "masked_by_n3": masked,
+                "noise_level": scope_label,
+                "n_mutants": n_m,
+                "genuine_detected": genuine_c,
+                "masked_count": masked_c,
+                "fault_masking_rate": round(masked_c / float(n_m), 4),
+                "masking_wilson_ci_low": round(m_lo, 4),
+                "masking_wilson_ci_high": round(m_hi, 4),
+                "n0_noise_polluted_count": n0_poll,
+                "golden_mr_n3_fa_rate": round(g_fa / float(g_n), 4),
+                "golden_mr_n3_fa_ci_low": round(g_lo, 4),
+                "golden_mr_n3_fa_ci_high": round(g_hi, 4),
             }
         )
-        for n_lvl, out in (("N0", out_n0), ("N3", out_n3)):
-            e4_records.append(
-                RunRecord(
-                    exp="E4",
-                    workflow=wf,
-                    mutant_id=spec.mutant_id,
-                    config="MR_safety",
-                    strategy="S1",
-                    seed=eval_wf_seeds[wf],
-                    schedule_id=out.schedule_id,
-                    cut_k=out.cut_k,
-                    cut_class=out.cut_class,
-                    n_interrupts=out.n_interrupts,
-                    killed=out.killed,
-                    mr_violated=out.mr_violated,
-                    diff_fields=";".join(out.diff_fields),
-                    runs_to_kill=out.runs_to_kill,
-                    time_ms=out.elapsed_ms,
-                    norm_level=n_lvl,
-                    noise_level="Z0",
-                )
-            )
-        if out_n3.killed != 1 or masked != 0:
-            raise AssertionError(f"Safety check failed: mutant {spec.mutant_id} masked or unkilled under N3")
 
     # Persist idempotently
     rewrite_runs_csv_for_exp(runs_out_path, "E4", e4_records)
@@ -718,6 +851,11 @@ def run_e4(
         tables_dir / "e4_safety_check.csv",
         E4_SAFETY_COLUMNS,
         [[r[c] for c in E4_SAFETY_COLUMNS] for r in safety_rows],
+    )
+    _write_csv(
+        tables_dir / "e4_masking_summary.csv",
+        E4_MASKING_SUMMARY_COLUMNS,
+        [[r[c] for c in E4_MASKING_SUMMARY_COLUMNS] for r in masking_summary_rows],
     )
     _write_csv(
         tables_dir / "e4_component_ablation.csv",
@@ -748,12 +886,14 @@ def run_e4(
         "n_ablation_cells": len(ablation_rows),
         "n_per_wf": n_per_wf,
         "n_records": len(e4_records),
-        "n_safety_mutants": len(safety_rows),
+        "n_safety_mutants": len(valid_mutants),
+        "n_safety_combos": len(safety_rows),
         "cell_rows": cell_rows,
         "ablation_rows": ablation_rows,
         "component_stats_rows": component_stats_rows,
         "stats_rows": stats_rows,
         "safety_rows": safety_rows,
+        "masking_summary_rows": masking_summary_rows,
     }
 
 
@@ -775,10 +915,11 @@ def _print_summary(result: dict[str, Any], runs_out_path: Path, tables_dir: Path
     print("-" * 108)
     n3_safety_kills = sum(r["n3_killed"] for r in result["safety_rows"])
     n0_safety_kills = sum(r["n0_killed"] for r in result["safety_rows"])
+    n_combos = len(result["safety_rows"])
     masked = sum(r["masked_by_n3"] for r in result["safety_rows"])
     print(
-        f"[E4] Safety Check ({result['n_safety_mutants']} mutants): "
-        f"N0={n0_safety_kills}/{result['n_safety_mutants']}, N3={n3_safety_kills}/{result['n_safety_mutants']}, masked_by_N3={masked}"
+        f"[E4] Safety Check ({result['n_safety_mutants']} mutants x 3 noise levels = {n_combos} combos): "
+        f"N0={n0_safety_kills}/{n_combos}, N3={n3_safety_kills}/{n_combos}, masked_by_N3={masked}"
     )
     print(f"[E4] Outputs -> {tables_dir}/e4*.csv & {figs_dir}/e4_false_alarms.pdf")
 

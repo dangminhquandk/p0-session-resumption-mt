@@ -1,0 +1,5 @@
+noise_level,n_mutants,genuine_detected,masked_count,fault_masking_rate,masking_wilson_ci_low,masking_wilson_ci_high,n0_noise_polluted_count,golden_mr_n3_fa_rate,golden_mr_n3_fa_ci_low,golden_mr_n3_fa_ci_high
+Z0,34,34,0,0.0,0.0,0.1015,34,0.0,0.0,0.0095
+Z1,34,34,0,0.0,0.0,0.1015,34,0.0,0.0,0.0095
+Z2,34,34,0,0.0,0.0,0.1015,34,0.0,0.0,0.0095
+ALL,102,102,0,0.0,0.0,0.0363,102,0.0,0.0,0.0032

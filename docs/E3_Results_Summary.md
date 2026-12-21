@@ -54,3 +54,22 @@ Mở rộng đánh giá lên **30 seeds (`101..3030`)** xác nhận kết luận
 ## 4. Đoạn nháp cho Mục Results (RQ3 — Bài báo CCIS)
 
 > **Stratified vs. Random Cut Selection (RQ3).** Using the frozen evaluation configuration (`budget = 300`, 5 seeds `[101, 202, 303, 404, 505]`, 0 false alarms on golden workflows under `S2`), both stratified enumeration `S1` and random cut selection `S2` (`B3`) reached a **100.00%** kill rate by 300 runs (`Holm p = 1.000`, $\hat{A}_{12} = 0.5000$). Under tighter budgets, `S1` reached **82.94%** at 10 runs and **100.00%** at 25 runs across all 5 seeds (mean `runs_to_kill = 5.19`, `AUC = 0.9762`), whereas `S2` achieved **80.59%** at 10 runs, **90.59%** at 25 runs, and **95.29%** at 50 runs before saturating at 100 runs (mean `runs_to_kill = 8.49`, `AUC = 0.9631`), yielding a directional AUC advantage ($\hat{A}_{12} = 0.5644 \ge 0.56$, raw $p = 0.0349$, Holm $p = 0.0698$). Expanding to a **30-seed sensitivity audit** (`101..3030`) confirmed statistical significance after Holm correction (`AUC = 0.9757`, `std = 0.0012` vs. `0.9572`, `std = 0.0175`; $W = 22.0$, Holm $p = 0.0345$, $\hat{A}_{12} = 0.5921$), with `S1` outperforming `S2` on `27/30` seeds and preserving `MR (34) > B4 (18) > B2 (15) > B1 (0)` across all `30/30` seeds.
+
+
+---
+
+## Cập nhật sau Phản biện 19/12/2026 (Đối chứng có kiểm soát `S1` vs `S2_ctrl` & Chi phí)
+
+Giữ nguyên toàn bộ kết quả E3 gốc (`S1` vs `S2`/B3; trong đó 5 seeds có $p_{\mathrm{Holm}} = 0.0698 > 0.05$ không đạt ngưỡng ý nghĩa và 30 seeds là phân tích hậu nghiệm với $\hat{A}_{12} = 0.5921 < 0.64$), đồng thời bổ sung thực nghiệm đối chứng có kiểm soát **`S2_ctrl`** ghép cặp 1-1 từng lượt với `S1` (cùng `input`, `MR`, `n_interrupts`, `clock_seed`, chỉ thay bước chọn điểm cắt phân lớp bằng lấy mẫu ngẫu nhiên đều không hoàn lại):
+
+| Bộ seed | Chiến lược | `kr@10` | `kr@25` | `kr@50` | `kr@100` | `kr@300` | AUC | SD (AUC) | Mean RTK |
+| :--- | :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 5 seeds | `S1` | 0.8294 | 1.0000 | 1.0000 | 1.0000 | 1.0000 | 0.9762 | — | 5.19 |
+| 5 seeds | `S2_ctrl` | 0.8176 | 0.9471 | 0.9824 | 1.0000 | 1.0000 | 0.9700 | — | 7.15 |
+| 30 seeds | `S1` | 0.8176 | 1.0000 | 1.0000 | 1.0000 | 1.0000 | 0.9757 | 0.0012 | 5.22 |
+| 30 seeds | `S2_ctrl` | 0.8127 | 0.9480 | 0.9892 | 1.0000 | 1.0000 | 0.9707 | 0.0064 | 6.86 |
+
+* **Kiểm định ghép cặp (`tables/e3_controlled_stats.csv`):**
+  * 5 seeds: $\Delta\mathrm{AUC} = +0.0062$ (95% bootstrap CI `[+0.0012, +0.0124]`), $W=0.0$, $p_{\mathrm{Holm}}=0.0216$, $\hat{A}_{12}=0.5433$; $\Delta\mathrm{RTK} = -1.96$ (`[-3.84, -0.39]`, $p_{\mathrm{Holm}}=0.0350$).
+  * 30 seeds: $\Delta\mathrm{AUC} = +0.0050$ (95% bootstrap CI `[+0.0014, +0.0091]`), $W=0.0$, $p_{\mathrm{Holm}}=0.0222$, $\hat{A}_{12}=0.5467$ (S1 thắng 20/30, hòa 4, thua 6; độ lệch chuẩn AUC thấp hơn 5.3 lần); $\Delta\mathrm{RTK} = -1.64$ (`[-2.98, -0.54]`, $p_{\mathrm{Holm}}=0.0058$).
+* **Chi phí 30 seeds (`tables/e3_cost_comparison.csv`):** `S1` thực hiện 5,321 checks (11,962 wf execs, 53,174 steps, 13,986 Save/Restore, 2,104.6 ms) so với `S2_ctrl` 6,992 checks (15,750 wf execs, 68,641 steps, 19,298 Save/Restore, 2,686.2 ms) và `S2/B3` 9,968 checks (20,704 wf execs, 88,713 steps, 41,420 Save/Restore, 4,062.8 ms).

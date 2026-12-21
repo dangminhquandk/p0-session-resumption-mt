@@ -1,25 +1,25 @@
-family,comparison,oracle,noise_level,norm_level,k1,n1,rate1,k2_or_ref,n2,rate2_or_ref,z_stat,p_value,p_value_holm,significant_005
-N0_vs_N3,MR Z0: N0 vs N3,MR,Z0,N0_vs_N3,400,400,1.0,0,400,0.0,28.2843,0.0,0.0,1
-N0_vs_N3,MR Z1: N0 vs N3,MR,Z1,N0_vs_N3,400,400,1.0,0,400,0.0,28.2843,0.0,0.0,1
-N0_vs_N3,MR Z2: N0 vs N3,MR,Z2,N0_vs_N3,400,400,1.0,0,400,0.0,28.2843,0.0,0.0,1
-N0_vs_N3,B2 Z0: N0 vs N3,B2,Z0,N0_vs_N3,0,400,0.0,0,400,0.0,0.0,1.0,1.0,0
-N0_vs_N3,B2 Z1: N0 vs N3,B2,Z1,N0_vs_N3,237,400,0.5925,0,400,0.0,18.3512,0.0,0.0,1
-N0_vs_N3,B2 Z2: N0 vs N3,B2,Z2,N0_vs_N3,400,400,1.0,0,400,0.0,28.2843,0.0,0.0,1
-MR_vs_B2_same_cell,Z0/N0: MR vs B2,MR_vs_B2,Z0,N0,400,400,1.0,0,400,0.0,28.2843,0.0,0.0,1
-MR_vs_B2_same_cell,Z0/N1: MR vs B2,MR_vs_B2,Z0,N1,400,400,1.0,0,400,0.0,28.2843,0.0,0.0,1
-MR_vs_B2_same_cell,Z0/N2: MR vs B2,MR_vs_B2,Z0,N2,400,400,1.0,0,400,0.0,28.2843,0.0,0.0,1
-MR_vs_B2_same_cell,Z0/N3: MR vs B2,MR_vs_B2,Z0,N3,0,400,0.0,0,400,0.0,0.0,1.0,1.0,0
-MR_vs_B2_same_cell,Z1/N0: MR vs B2,MR_vs_B2,Z1,N0,400,400,1.0,237,400,0.5925,14.3077,0.0,0.0,1
-MR_vs_B2_same_cell,Z1/N1: MR vs B2,MR_vs_B2,Z1,N1,400,400,1.0,157,400,0.3925,18.6819,0.0,0.0,1
-MR_vs_B2_same_cell,Z1/N2: MR vs B2,MR_vs_B2,Z1,N2,400,400,1.0,77,400,0.1925,23.2749,0.0,0.0,1
-MR_vs_B2_same_cell,Z1/N3: MR vs B2,MR_vs_B2,Z1,N3,0,400,0.0,0,400,0.0,0.0,1.0,1.0,0
-MR_vs_B2_same_cell,Z2/N0: MR vs B2,MR_vs_B2,Z2,N0,400,400,1.0,400,400,1.0,0.0,1.0,1.0,0
-MR_vs_B2_same_cell,Z2/N1: MR vs B2,MR_vs_B2,Z2,N1,400,400,1.0,400,400,1.0,0.0,1.0,1.0,0
-MR_vs_B2_same_cell,Z2/N2: MR vs B2,MR_vs_B2,Z2,N2,400,400,1.0,400,400,1.0,0.0,1.0,1.0,0
-MR_vs_B2_same_cell,Z2/N3: MR vs B2,MR_vs_B2,Z2,N3,0,400,0.0,0,400,0.0,0.0,1.0,1.0,0
-N3_vs_DLD_10_4_ref,MR Z0 N3 vs 10.4%,MR,Z0,N3,0,400,0.0,ref_0.104,400,0.104,-6.8139,0.0,0.0,1
-N3_vs_DLD_10_4_ref,MR Z1 N3 vs 10.4%,MR,Z1,N3,0,400,0.0,ref_0.104,400,0.104,-6.8139,0.0,0.0,1
-N3_vs_DLD_10_4_ref,MR Z2 N3 vs 10.4%,MR,Z2,N3,0,400,0.0,ref_0.104,400,0.104,-6.8139,0.0,0.0,1
-N3_vs_DLD_10_4_ref,B2 Z0 N3 vs 10.4%,B2,Z0,N3,0,400,0.0,ref_0.104,400,0.104,-6.8139,0.0,0.0,1
-N3_vs_DLD_10_4_ref,B2 Z1 N3 vs 10.4%,B2,Z1,N3,0,400,0.0,ref_0.104,400,0.104,-6.8139,0.0,0.0,1
-N3_vs_DLD_10_4_ref,B2 Z2 N3 vs 10.4%,B2,Z2,N3,0,400,0.0,ref_0.104,400,0.104,-6.8139,0.0,0.0,1
+family,comparison,test_method,oracle,noise_level,norm_level,k1,n1,rate1,k2_or_ref,n2,rate2_or_ref,diff_rate,ci_low,ci_high,mcnemar_b,mcnemar_c,z_stat,p_value,p_value_holm,significant_005
+N0_vs_N3,MR Z0: N0 vs N3,exact_mcnemar,MR,Z0,N0_vs_N3,400,400,1.0,0,400,0.0,1.0,0.9865,1.0,400,0,28.2843,0.0,0.0,1
+N0_vs_N3,MR Z1: N0 vs N3,exact_mcnemar,MR,Z1,N0_vs_N3,400,400,1.0,0,400,0.0,1.0,0.9865,1.0,400,0,28.2843,0.0,0.0,1
+N0_vs_N3,MR Z2: N0 vs N3,exact_mcnemar,MR,Z2,N0_vs_N3,400,400,1.0,0,400,0.0,1.0,0.9865,1.0,400,0,28.2843,0.0,0.0,1
+N0_vs_N3,B2 Z0: N0 vs N3,exact_mcnemar,B2,Z0,N0_vs_N3,0,400,0.0,0,400,0.0,0.0,-0.0095,0.0095,0,0,0.0,1.0,1.0,0
+N0_vs_N3,B2 Z1: N0 vs N3,exact_mcnemar,B2,Z1,N0_vs_N3,237,400,0.5925,0,400,0.0,0.5925,0.5428,0.6396,237,0,18.3512,0.0,0.0,1
+N0_vs_N3,B2 Z2: N0 vs N3,exact_mcnemar,B2,Z2,N0_vs_N3,400,400,1.0,0,400,0.0,1.0,0.9865,1.0,400,0,28.2843,0.0,0.0,1
+MR_vs_B2_same_cell,Z0/N0: MR vs B2,two_prop_z,MR_vs_B2,Z0,N0,400,400,1.0,0,400,0.0,1.0,,,,,28.2843,0.0,0.0,1
+MR_vs_B2_same_cell,Z0/N1: MR vs B2,two_prop_z,MR_vs_B2,Z0,N1,400,400,1.0,0,400,0.0,1.0,,,,,28.2843,0.0,0.0,1
+MR_vs_B2_same_cell,Z0/N2: MR vs B2,two_prop_z,MR_vs_B2,Z0,N2,400,400,1.0,0,400,0.0,1.0,,,,,28.2843,0.0,0.0,1
+MR_vs_B2_same_cell,Z0/N3: MR vs B2,two_prop_z,MR_vs_B2,Z0,N3,0,400,0.0,0,400,0.0,0.0,,,,,0.0,1.0,1.0,0
+MR_vs_B2_same_cell,Z1/N0: MR vs B2,two_prop_z,MR_vs_B2,Z1,N0,400,400,1.0,237,400,0.5925,0.4075,,,,,14.3077,0.0,0.0,1
+MR_vs_B2_same_cell,Z1/N1: MR vs B2,two_prop_z,MR_vs_B2,Z1,N1,400,400,1.0,157,400,0.3925,0.6075,,,,,18.6819,0.0,0.0,1
+MR_vs_B2_same_cell,Z1/N2: MR vs B2,two_prop_z,MR_vs_B2,Z1,N2,400,400,1.0,77,400,0.1925,0.8075,,,,,23.2749,0.0,0.0,1
+MR_vs_B2_same_cell,Z1/N3: MR vs B2,two_prop_z,MR_vs_B2,Z1,N3,0,400,0.0,0,400,0.0,0.0,,,,,0.0,1.0,1.0,0
+MR_vs_B2_same_cell,Z2/N0: MR vs B2,two_prop_z,MR_vs_B2,Z2,N0,400,400,1.0,400,400,1.0,0.0,,,,,0.0,1.0,1.0,0
+MR_vs_B2_same_cell,Z2/N1: MR vs B2,two_prop_z,MR_vs_B2,Z2,N1,400,400,1.0,400,400,1.0,0.0,,,,,0.0,1.0,1.0,0
+MR_vs_B2_same_cell,Z2/N2: MR vs B2,two_prop_z,MR_vs_B2,Z2,N2,400,400,1.0,400,400,1.0,0.0,,,,,0.0,1.0,1.0,0
+MR_vs_B2_same_cell,Z2/N3: MR vs B2,two_prop_z,MR_vs_B2,Z2,N3,0,400,0.0,0,400,0.0,0.0,,,,,0.0,1.0,1.0,0
+N3_vs_DLD_10_4_ref,MR Z0 N3 vs 10.4%,one_prop_z,MR,Z0,N3,0,400,0.0,ref_0.104,400,0.104,-0.104,0.0,0.0095,,,-6.8139,0.0,0.0,1
+N3_vs_DLD_10_4_ref,MR Z1 N3 vs 10.4%,one_prop_z,MR,Z1,N3,0,400,0.0,ref_0.104,400,0.104,-0.104,0.0,0.0095,,,-6.8139,0.0,0.0,1
+N3_vs_DLD_10_4_ref,MR Z2 N3 vs 10.4%,one_prop_z,MR,Z2,N3,0,400,0.0,ref_0.104,400,0.104,-0.104,0.0,0.0095,,,-6.8139,0.0,0.0,1
+N3_vs_DLD_10_4_ref,B2 Z0 N3 vs 10.4%,one_prop_z,B2,Z0,N3,0,400,0.0,ref_0.104,400,0.104,-0.104,0.0,0.0095,,,-6.8139,0.0,0.0,1
+N3_vs_DLD_10_4_ref,B2 Z1 N3 vs 10.4%,one_prop_z,B2,Z1,N3,0,400,0.0,ref_0.104,400,0.104,-0.104,0.0,0.0095,,,-6.8139,0.0,0.0,1
+N3_vs_DLD_10_4_ref,B2 Z2 N3 vs 10.4%,one_prop_z,B2,Z2,N3,0,400,0.0,ref_0.104,400,0.104,-0.104,0.0,0.0095,,,-6.8139,0.0,0.0,1

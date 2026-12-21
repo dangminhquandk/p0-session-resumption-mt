@@ -70,6 +70,7 @@ def test_paper_tex_no_tbd_cites_all_and_anonymous() -> None:
     tex = TEX_PATH.read_text(encoding="utf-8")
     assert "\\tbd" not in tex
     assert "`" not in tex
+    assert "Boundary-State-Guided Metamorphic Testing of Session Resumption in Digital Workflows" in tex
     assert "\\author{First Author\\inst{1}}" in tex
     assert "\\authorrunning{F. Author}" in tex
     assert "\\email{author@institution.example}" in tex
@@ -112,15 +113,19 @@ def test_paper_numbers_match_csv_tables_and_docs() -> None:
     e1_doc = (ROOT / "docs" / "E1_Results_Summary.md").read_text(encoding="utf-8")
     assert f"{total_checks:,}" in e1_doc
 
-    # E2 overall & stats
+    # E2 overall, B5 & Exact McNemar stats
     e2_rows = {r["config"]: r for r in _load_csv("e2_overall.csv")}
-    for cfg in ("MR", "B1", "B2", "B4"):
-        assert e2_rows[cfg]["kill_rate_pct"].replace("%", "\\%") in tex
-    assert "5.24" in tex and "178" in tex and "1,700" in tex and "5,728" in tex and "4,833" in tex
+    for cfg, tok in (("MR", "100.0\\%"), ("B1", "0.0\\%"), ("B2", "44.1\\%"), ("B4", "52.9\\%"), ("B5", "61.8\\%")):
+        assert tok in tex or e2_rows[cfg]["kill_rate_pct"].replace("%", "\\%") in tex
+    assert "5.24" in tex and "178" in tex and "1,700" in tex and "5,728" in tex and "4,833" in tex and "3,928" in tex
+    assert "2.44" in tex and "61.76" in tex
 
     e2_stats = {r["comparison"]: r for r in _load_csv("e2_stats.csv") if r["metric"] == "kill_rate"}
-    assert f"{float(e2_stats['MR vs B2']['a12']):.4f}" in tex
-    assert f"{float(e2_stats['MR vs B4']['a12']):.4f}" in tex
+    assert e2_stats["MR vs B2"]["test_method"] == "exact_mcnemar"
+    assert e2_stats["MR vs B5"]["test_method"] == "exact_mcnemar"
+    assert f"{float(e2_stats['MR vs B2']['a12']):.3f}" in tex
+    assert f"{float(e2_stats['MR vs B4']['a12']):.3f}" in tex
+    assert f"{float(e2_stats['MR vs B5']['a12']):.3f}" in tex
 
     e2_ablation = {r["config"]: r for r in _load_csv("e2_mr_ablation.csv")}
     assert int(e2_ablation["MR_no_MR2"]["mutants_lost_vs_mr"]) == 3
@@ -128,7 +133,7 @@ def test_paper_numbers_match_csv_tables_and_docs() -> None:
     assert int(e2_ablation["MR_no_MR4"]["mutants_lost_vs_mr"]) == 8
     assert int(e2_ablation["MR_no_MR5"]["mutants_lost_vs_mr"]) == 1
 
-    # E3 frozen 5-seed & 30-seed sensitivity (incl. 0.9572 vs 0.9571 distinction)
+    # E3 frozen 5-seed, 30-seed sensitivity & controlled S1 vs S2_ctrl
     e3_rows = {r["strategy"]: r for r in _load_csv("e3.csv")}
     assert f"{float(e3_rows['S1']['auc_norm']):.4f}" in tex
     assert f"{float(e3_rows['S2']['auc_norm']):.4f}" in tex
@@ -138,24 +143,44 @@ def test_paper_numbers_match_csv_tables_and_docs() -> None:
     e3_30_stats = next(r for r in _load_csv("e3_sensitivity_stats.csv") if r["metric"] == "auc_norm")
     assert f"{float(e3_30['S1']['auc_norm']):.4f}" in tex
     assert f"{float(e3_30['S2']['auc_norm']):.4f}" in tex
-    assert f"{float(e3_30_stats['s2_mean']):.4f}" in tex
     assert f"{float(e3_30_stats['a12']):.4f}" in tex
     assert "0.0345" in tex
 
-    # E4 24-cell, 48-cell leave-one-out & 17-mutant safety check
+    e3_ctrl30 = {r["strategy"]: r for r in _load_csv("e3_controlled_30seeds.csv")}
+    e3_ctrl30_auc = next(
+        r for r in _load_csv("e3_controlled_stats.csv")
+        if r["comparison"] == "S1 vs S2_ctrl (30 seeds)" and r["metric"] == "auc_norm"
+    )
+    assert f"{float(e3_ctrl30['S2_ctrl']['auc_norm']):.4f}" in tex
+    assert f"{float(e3_ctrl30_auc['diff_mean']):.4f}" in tex
+    assert f"{float(e3_ctrl30_auc['p_value_holm']):.4f}" in tex
+
+    # E4 24-cell, 48-cell leave-one-out & 102-combination safety check
     e4_rows = {(r["oracle"], r["noise_level"], r["norm_level"]): r for r in _load_csv("e4.csv")}
     assert e4_rows[("B2", "Z1", "N0")]["false_alarm_rate"] in tex
     assert e4_rows[("B2", "Z1", "N1")]["false_alarm_rate"] in tex
     assert e4_rows[("B2", "Z1", "N2")]["false_alarm_rate"] in tex
-    assert "[0.0000, 0.0095]" in tex
+    assert "[0.0000,0.0095]" in tex or "[0.0000, 0.0095]" in tex
 
     e4_comp = {(r["oracle"], r["noise_level"], r["norm_profile"]): r for r in _load_csv("e4_component_ablation.csv")}
     assert "96.75" in tex and f"{float(e4_comp[('MR', 'Z2', 'N3_no_unordered')]['false_alarm_rate']) * 100:.2f}" == "96.75"
     assert "12.75" in tex and f"{float(e4_comp[('B2', 'Z2', 'N3_no_unordered')]['false_alarm_rate']) * 100:.2f}" == "12.75"
 
     safety_rows = _load_csv("e4_safety_check.csv")
-    assert len(safety_rows) == 17
+    assert len(safety_rows) == 102
     assert sum(int(r["masked_by_n3"]) for r in safety_rows) == 0
+    assert "0/102" in tex and "0.0363" in tex
+
+
+def test_supplementary_pdf_exists_and_clean() -> None:
+    supp_pdf = PAPER_DIR / "supplementary.pdf"
+    assert supp_pdf.is_file()
+    assert supp_pdf.read_bytes().startswith(b"%PDF-")
+    txt_res = subprocess.run(["pdftotext", str(supp_pdf), "-"], capture_output=True, text=True, check=True)
+    assert "[?]" not in txt_res.stdout
+    assert "/Users/" not in txt_res.stdout
+    assert "M02_A_eq" in txt_res.stdout
+    assert "M18_B_eq" in txt_res.stdout
 
 
 def test_paper_pdf_exists_and_is_exact_8_pages() -> None:

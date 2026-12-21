@@ -74,3 +74,18 @@ Trên lưới `48` ô (`{MR, B2} × {Z0, Z1, Z2} × 8 hồ sơ chuẩn hóa`, `4
 ## 5. Đoạn nháp cho Mục Results (RQ4 — Bài báo CCIS)
 
 > **False Alarms, Flakiness, and Normalization Safety (RQ4).** Across 24 cells (`400` schedules per cell: `200` on Workflow A and `200` on Workflow B) spanning normalization `N0–N3` and deterministic noise `Z0–Z2`, unnormalized or partially normalized checks (`N0–N2`) suffered severe spurious failures—reaching `100.00%` under `MR` due to session-token/nonce regeneration and `59.25%` (`N0`) $\to$ `39.25%` (`N1`) $\to$ `19.25%` (`N2`) under `B2` at moderate noise `Z1` (with `47.75%` environment-resample flakiness at `N0`). Full normalization **`N3`** eliminated false alarms to **`0.00%`** (`0/400`, Wilson 95% CI `[0.0000, 0.0095]`) across all noise levels for both `MR` and `B2` ($z \ge 18.35$, Holm $p < 10^{-8}$ vs. `N0`), significantly below the `10.4%` Data Loss Detector reference ($z = -6.81$, Holm $p < 10^{-8}$), with `0` same-seed replay flips. Component-wise leave-one-out ablation across 48 cells confirmed that every component—timestamps (`100.0%` FA at `Z2`), IDs/invoices (`100.0%`), tokens/nonces (`100.0%`), and unordered-collection canonicalization (`96.75%` on `MR`, `12.75%` on `B2`, Holm $p < 10^{-8}$ vs. `N3`)—is non-redundant. Re-running `E2` on half of the valid mutants (`17/34`) at `N0` vs. `N3` confirmed **`0` masked faults** (`17/17` killed under both, while `N3` eliminated spurious `nonce;session_token;timestamps` triggers so true `MR3`/`MR4` fault signatures surfaced cleanly).
+
+
+---
+
+## Cập nhật sau Phản biện 19/12/2026 (Ma trận 102 tổ hợp `34×3` & Exact McNemar ghép cặp)
+
+* **Kiểm định ghép cặp (`tables/e4_stats.csv`, `tables/e4_component_stats.csv`):** Các họ so sánh trên cùng 400 lịch (`N0_vs_N3`, `stepwise_marginal`, `leave_one_out_necessity`) đã chuyển sang **Exact McNemar Test** kèm **Newcombe 95% paired CI** và hiệu chỉnh Holm. Ví dụ tại `Z2`, bỏ bất kỳ quy tắc nào đều làm tăng báo động giả có ý nghĩa thống kê (`MR -Unordered`: $b=387, c=0$, $\Delta=0.9675$, 95% CI `[0.9433, 0.9809]`; `B2 -Unordered`: $b=51, c=0$, $\Delta=0.1275$, 95% CI `[0.0968, 0.1638]`).
+* **An toàn chuẩn hóa đủ 102 tổ hợp (`tables/e4_safety_check.csv`, `tables/e4_masking_summary.csv`):** Đánh giá trọn vẹn `34 mutant × {Z0, Z1, Z2} = 102` tổ hợp bằng cách yêu cầu đồng thời (1) `N3` báo lỗi, (2) bản golden trên đúng lịch+seed nhiễu đó đạt 0 vi phạm, và (3) `diff_fields` khớp miền lỗi nghiệp vụ của oracle độc lập:
+
+| Mức nhiễu | Số tổ hợp | Phát hiện thực | Bị che khuất | Fault Masking Rate (95% CI) | `N0` bị nhiễu lấp | Golden MR `N3` FA (95% CI) |
+| :--- | ---: | ---: | ---: | :--- | ---: | :--- |
+| `Z0` | 34 | 34 | 0 | 0.00% `[0.0000, 0.1015]` | 34 | 0.00% `[0.0000, 0.0095]` |
+| `Z1` | 34 | 34 | 0 | 0.00% `[0.0000, 0.1015]` | 34 | 0.00% `[0.0000, 0.0095]` |
+| `Z2` | 34 | 34 | 0 | 0.00% `[0.0000, 0.1015]` | 34 | 0.00% `[0.0000, 0.0095]` |
+| **Tổng (`ALL`)** | **102** | **102** | **0** | **0.00% `[0.0000, 0.0363]`** | **102** | **0.00% `[0.0000, 0.0032]`** |

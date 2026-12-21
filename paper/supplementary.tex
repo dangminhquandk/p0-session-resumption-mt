@@ -1,0 +1,383 @@
+\documentclass[runningheads]{llncs}
+\usepackage[T1]{fontenc}
+\usepackage{microtype}
+\usepackage{amsmath}
+\usepackage{amssymb}
+\usepackage{array}
+\usepackage{booktabs}
+\usepackage{longtable}
+\usepackage[hyphens]{url}
+\usepackage[hidelinks]{hyperref}
+\urlstyle{rm}
+\newcolumntype{L}[1]{>{\raggedright\arraybackslash}p{#1}}
+\newcommand{\code}[1]{\texttt{\scriptsize #1}}
+
+\begin{document}
+\title{Boundary-State-Guided Metamorphic Testing of Session Resumption in Digital Workflows --- Supplementary Material}
+\titlerunning{Session Resumption MT --- Supplementary Material}
+\author{First Author\inst{1}}
+\authorrunning{F. Author}
+\institute{Institution, City, Country\\
+\email{author@institution.example}}
+\maketitle
+
+\noindent This companion document provides full formal proofs (S1), a property-by-property related-work matrix (S2), the complete 36-mutant independent specification audit and equivalence proofs (S3), E2 six-metric cost and statistical tables (S4), uncontrolled and controlled E3 tables across 5 and 30 seeds (S5), and the complete 102-combination ($34\times 3$) E4 fault-masking and paired McNemar normalization tables (S6). All numeric tables are generated directly from repository CSV artifacts.
+
+\section*{S1. Formal Conditional Sufficiency Proof and Counterexamples}
+\noindent\textbf{Execution configuration.} A multi-step workflow $W$ executes over input $x=(\pi,u,d,\mathit{op\_id})$ where $\pi=(p_1,\dots,p_m)$ is the sequence of step payloads, $u$ is the authenticated user, $d$ is the device, and $\mathit{op\_id}$ is the operation idempotency key. At step index $k\in\{1,\dots,m\}$, the system configuration is $S_k=(\sigma_k,\Sigma_k)$, separating volatile session state $\sigma_k$ from persistent backend state $\Sigma_k$ (submission store or SQLite ledger). Let $j(k)$ be the number of steps completed along the valid execution path up to and including $k$, and $r=m-j(k)$ be the remaining step count.
+
+\noindent\textbf{Boundary schema and equivalence relation.} The boundary projection $B_k=\mathrm{Save}(S_k)=(I_k,D_k,P_k,R_k)$ stores identity $I_k$, entered data/references $D_k$, progress cursor and branch predicates $P_k$, and effect receipt $R_k$. Two configurations $\widetilde{S}=(\widetilde{\sigma},\widetilde{\Sigma})$ and $S=(\sigma,\Sigma)$ at the same cut point are \emph{continuation-equivalent} under normalization profile $N$, written $\widetilde{S}\approx_k S$, if and only if:
+\begin{enumerate}\setlength{\itemsep}{1pt}\setlength{\parskip}{0pt}
+\item $\widetilde{\sigma}$ and $\sigma$ agree on every component of $(I_k,D_k,P_k,R_k)$ read by authorization checks or subsequent steps $s_{>k}$;
+\item committed business effects and $\mathit{op\_id}$ deduplication records in $\widetilde{\Sigma}$ equal those in $\Sigma$ under normalization $N$; and
+\item when no steps remain ($r=0$), $\mathrm{Obs}_N(\widetilde{\sigma},\widetilde{\Sigma})=\mathrm{Obs}_N(\sigma,\Sigma)$.
+\end{enumerate}
+
+\noindent\textbf{Proposition 1 (Conditional Sufficiency).} \emph{Suppose at cut $k\in\mathcal{K}(x)$ with remaining step count $r=m-j(k)$: (O1) authorized $\mathrm{Restore}(\mathrm{Save}(S_k),u,d')$ yields $\widetilde{S}_k$ agreeing with $S_k$ on $(I_k,D_k,P_k,R_k)$ (while rejecting any $u'\neq u$ without modifying $\Sigma_k$); (O2) every remaining step transition $t_s$ is congruent under $\approx$, i.e., $\widetilde{S}\approx S\Rightarrow t_s(\widetilde{S},p_s)\approx t_s(S,p_s)$; and (O3) committed effects in $\Sigma_k$ are preserved and never duplicated under $\mathit{op\_id}$. Then $\mathrm{Obs}_N(\mathrm{Resume}_k(x))=\mathrm{Obs}_N(W(x))$.}
+
+\noindent\emph{Proof.} By mathematical induction on $r=m-j(k)$. Let $S_k$ be the configuration reached by continuous execution $W(x)$ after completing $j(k)$ steps, and let $\widetilde{S}_k$ be the configuration immediately after $\mathrm{Save}(S_k)$ and authorized $\mathrm{Restore}(B_k,u,d')$. By (O1) and (O3), $\widetilde{S}_k\approx_k S_k$ because session identity, entered payloads, step cursor/branch predicates, operation receipt, and durable ledger entries coincide up to $N$.
+\begin{itemize}\setlength{\itemsep}{1pt}\setlength{\parskip}{0pt}
+\item \emph{Base case ($r=0$).} Both $W(x)$ and $\mathrm{Resume}_k(x)$ have executed all steps on the path; by item~(3) of $\approx_k$, $\mathrm{Obs}_N(\widetilde{S}_k)=\mathrm{Obs}_N(S_k)$.
+\item \emph{Inductive step ($r>0$).} Assume that for any pair of configurations with $\widetilde{S}\approx S$ and $r-1$ remaining steps, executing the remaining suffix yields identical $\mathrm{Obs}_N$. Since $\widetilde{S}\approx S$, identical progress cursors and branch flags select the same next step $s$ and payload $p_s$. By (O2), executing $s$ preserves equivalence: $\widetilde{S}'=t_s(\widetilde{S},p_s)\approx t_s(S,p_s)=S'$. If $s$ performs a durable commit or replay, (O3) ensures identical effect multiplicity under $\mathit{op\_id}$. Both $\widetilde{S}'$ and $S'$ now have $r-1$ steps remaining, so the induction hypothesis yields $\mathrm{Obs}_N(\mathrm{Resume}_k(x))=\mathrm{Obs}_N(W(x))$. $\square$
+\end{itemize}
+
+\noindent\textbf{Corollary 1 (Repeated Cuts for MR2).} \emph{For any non-decreasing cut chain $C=(k_1\le\dots\le k_q)\subseteq\mathcal{K}(x)$, if (O1)--(O3) hold at every restored configuration along $C$, then $\mathrm{Obs}_N(\mathrm{Resume}_C(x))=\mathrm{Obs}_N(W(x))$.} Proof follows by induction on $q$, removing restores from last cut $k_q$ to first cut $k_1$ via Proposition~1.
+
+\noindent\textbf{Counterexample (Idempotence $\not\Rightarrow$ Sufficiency).} Suppose $\mathrm{Restore}(B,u,d)$ ignores $B$ and overwrites all user payloads with a fixed constant record $D_{\mathrm{const}}$. Then for every snapshot $B$, $\mathrm{Save}(\mathrm{Restore}(\mathrm{Save}(S_k)))= (I_k,D_{\mathrm{const}},P_k,R_k) = \mathrm{Save}(\mathrm{Restore}(B))$, so $\mathrm{Restore}\circ\mathrm{Save}$ is strictly idempotent. Nevertheless, (O1) fails and $\mathrm{Obs}_N(\mathrm{Resume}_k(x))\neq\mathrm{Obs}_N(W(x))$ for every input whose payload differs from $D_{\mathrm{const}}$. Thus idempotence is only a prerequisite check for repeated cuts (MR2), never a proof of preservation.
+
+\section*{S2. Property-Level Related Work Matrix}
+\begin{table}[h]
+\caption{Table S1: Explicit mapping between prior work, P0 boundary obligations, metamorphic relations, and empirical evidence.}\label{tab:s1}
+\scriptsize
+\renewcommand{\arraystretch}{0.88}
+\setlength{\tabcolsep}{2.5pt}
+\centering
+\begin{tabular}{@{}L{2.25cm} L{2.85cm} L{2.55cm} L{1.45cm} L{2.35cm}@{}}
+\toprule
+Obligation & Prior Work Coverage & Added in P0 & Realized by & Empirical Proof\\
+\midrule
+Prefix continuation & Intermittent computing (Surbatovich et al.\ OOPSLA'20; Dahiya \& Bansal VMCAI'18) & User-init.\ multi-step cuts over $B_k=(I,D,P,R)$ & MR1, MR2 & E1: 0/38 golden; E2: $-$3 kills w/o MR2\\
+Exactly-once effects & Resume contracts (Khan arXiv'26, unreviewed); Temporal/DBOS crash replay & Resumed $\mathit{op\_id}$ replay on durable store/ledger & MR4 & E1: $-$R fails 10/10 post-commit; E2: $-$8 kills w/o MR4\\
+UI data preservation & Mobile lifecycle detectors (Shan'16, Riganelli'19/'20, Guo'22) & Persistent $\Sigma$, foreign keys, branch flag $P_k$ & MR1 ($D,P$) & E2: B2 misses 19/34 mutants\\
+Identity \& device auth. & Not covered in checkpoint or DLD suites & Ownership enforcement ($I_k$) on alt.\ device / other user & MR3 & E1: $-$I fails 38/38; E2: $-$4 kills w/o MR3\\
+Deserialization order & Not covered & RFC 8259 JSON key-order invariance & MR5 & E2: $-$1 kill (\code{M15\_A}) w/o MR5\\
+Cut selection \& noise & Random/heuristic cuts; noisy UI diffs & Class-stratified $S_1$ and cumulative $N_3$ & $S_1$, $N_3$ & E3: $\Delta$AUC=+0.0050, 5.3$\times$ lower SD; E4: 0/102 masked\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\section*{S3. Full 36-Mutant Independent Specification Audit}
+All 36 mutants were audited by \code{mut/independent\_oracle.py} (zero \code{mr.relations} imports), checking \code{sut/reference.py} directly under five contracts (\code{SPEC\_\allowbreak{}CONT\_\allowbreak{}1}, \code{SPEC\_\allowbreak{}CONT\_\allowbreak{}2}, \code{SPEC\_\allowbreak{}AUTH}, \code{SPEC\_\allowbreak{}IDEMP}, \code{SPEC\_\allowbreak{}JSON}). Both equivalent mutants also passed 200 fresh stress inputs with 0 violations. Note that \code{P01}--\code{P06} are \emph{pattern-inspired mutants} derived from published literature archetypes rather than direct replays of production bug commits.
+
+\begingroup
+\scriptsize
+\setlength{\tabcolsep}{2.2pt}
+\begin{longtable}{@{}l c l l l L{2.35cm} L{2.45cm}@{}}
+\caption{Table S2: Complete 36-mutant independent audit (\code{tables/mutants\_independent\_audit.csv}).}\label{tab:s2}\\
+\toprule
+ID & WF & Class & Status & Spec (MR) & Witness (in/cut; diffs) & Origin / Source\\
+\midrule
+\endfirsthead
+\toprule
+ID & WF & Class & Status & Spec (MR) & Witness (in/cut; diffs) & Origin / Source\\
+\midrule
+\endhead
+\bottomrule
+\endfoot
+M01\_\allowbreak{}A1 & A & data & faulty & CONT\_\allowbreak{}1 (MR1) & in=0, k=1; personal\_\allowbreak{}info.email & Op.\ M01\\
+M01\_\allowbreak{}A2 & A & data & faulty & CONT\_\allowbreak{}1 (MR1) & in=1, k=2; dependents & Op.\ M01\\
+M01\_\allowbreak{}A3 & A & data & faulty & CONT\_\allowbreak{}1 (MR1) & in=0, k=3; file\_\allowbreak{}hash & Op.\ M01\\
+M02\_\allowbreak{}A & A & data & faulty & CONT\_\allowbreak{}1 (MR1) & in=0, k=3; attachment\_\allowbreak{}name (+1) & Op.\ M02\\
+M02\_\allowbreak{}A\_\allowbreak{}eq & A & data & equiv. & --- & 0/200 fresh inputs & Op.\ M02\\
+M03\_\allowbreak{}B & B & data & faulty & CONT\_\allowbreak{}1 (MR1) & in=0, k=2; customer\_\allowbreak{}balance (+3) & Op.\ M03\\
+M04\_\allowbreak{}A & A & identity & faulty & AUTH (MR3) & in=0, k=1; owner & Op.\ M04\\
+M04\_\allowbreak{}B & B & identity & faulty & AUTH (MR3) & in=0, k=1; cross\_\allowbreak{}user\_\allowbreak{}restore\_\allowbreak{}allowed (+0) & Op.\ M04\\
+M05\_\allowbreak{}A & A & identity & faulty & IDEMP (MR4) & in=0, k=5; submission\_\allowbreak{}ids (+1) & Op.\ M05\\
+M05\_\allowbreak{}B & B & identity & faulty & IDEMP (MR4) & in=0, k=3; customer\_\allowbreak{}balance (+4) & Op.\ M05\\
+M06\_\allowbreak{}A & A & identity & faulty & AUTH (MR3) & in=0, k=1; cross\_\allowbreak{}user\_\allowbreak{}restore\_\allowbreak{}allowed (+0) & Op.\ M06\\
+M06\_\allowbreak{}B & B & identity & faulty & AUTH (MR3) & in=0, k=1; alt\_\allowbreak{}device\_\allowbreak{}restore\_\allowbreak{}rejected (+0) & Op.\ M06\\
+M07\_\allowbreak{}A & A & step & faulty & CONT\_\allowbreak{}1 (MR1) & in=0, k=1; current\_\allowbreak{}step (+5) & Op.\ M07\\
+M08\_\allowbreak{}A & A & step & faulty & CONT\_\allowbreak{}1 (MR1) & in=0, k=3; declared, unordered\_\allowbreak{}tags & Op.\ M08\\
+M09\_\allowbreak{}B & B & step & faulty & CONT\_\allowbreak{}1 (MR1) & in=0, k=2; confirmed (+2) & Op.\ M09\\
+M10\_\allowbreak{}A & A & step & faulty & CONT\_\allowbreak{}1 (MR1) & in=0, k=4; declared & Op.\ M10\\
+M11\_\allowbreak{}A & A & multip. & faulty & IDEMP (MR4) & in=0, k=5; submission\_\allowbreak{}ids (+1) & Op.\ M11\\
+M11\_\allowbreak{}B & B & multip. & faulty & IDEMP (MR4) & in=0, k=3; customer\_\allowbreak{}balance (+4) & Op.\ M11\\
+M12\_\allowbreak{}A & A & multip. & faulty & IDEMP (MR4) & in=0, k=1; submission\_\allowbreak{}ids (+1) & Op.\ M12\\
+M12\_\allowbreak{}B & B & multip. & faulty & IDEMP (MR4) & in=0, k=1; customer\_\allowbreak{}balance (+4) & Op.\ M12\\
+M13\_\allowbreak{}B & B & multip. & faulty & CONT\_\allowbreak{}2 (MR2) & in=0, k=1,2; customer\_\allowbreak{}balance (+3) & Op.\ M13\\
+M14\_\allowbreak{}B & B & dep./conn. & faulty & CONT\_\allowbreak{}1 (MR1) & in=0, k=1; inventory\_\allowbreak{}stock, items & Op.\ M14\\
+M15\_\allowbreak{}A & A & dep./conn. & faulty & JSON (MR5) & in=0, k=1; personal\_\allowbreak{}info.email & Op.\ M15\\
+M16\_\allowbreak{}B & B & dep./conn. & faulty & CONT\_\allowbreak{}1 (MR1) & in=0, k=2; ledger\_\allowbreak{}count (+2) & Op.\ M16\\
+M17\_\allowbreak{}A & A & control & faulty & CONT\_\allowbreak{}1 (MR1) & in=1, k=1; dependents (+2) & Op.\ M17\\
+M18\_\allowbreak{}A & A & schema/at. & faulty & CONT\_\allowbreak{}1 (MR1) & in=0, k=1; personal\_\allowbreak{}info.full\_\allowbreak{}name & Op.\ M18\\
+M18\_\allowbreak{}B\_\allowbreak{}eq & B & schema/at. & equiv. & --- & 0/200 fresh inputs & Op.\ M18\\
+M19\_\allowbreak{}B & B & schema/at. & faulty & CONT\_\allowbreak{}1 (MR1) & in=0, k=2; inventory\_\allowbreak{}stock, items & Op.\ M19\\
+M20\_\allowbreak{}A & A & schema/at. & faulty & CONT\_\allowbreak{}1 (MR1) & in=0, k=1; owner & Op.\ M20\\
+M21\_\allowbreak{}A & A & schema/at. & faulty & CONT\_\allowbreak{}2 (MR2) & in=0, k=1,3; attachment\_\allowbreak{}name (+1) & Op.\ M21\\
+P01 & A & pattern* & faulty & CONT\_\allowbreak{}1 (MR1) & in=0, k=4; declared & Pattern-insp.: Shan'16, Riganelli'19/20\\
+P02 & A & pattern* & faulty & IDEMP (MR4) & in=0, k=5; submission\_\allowbreak{}ids (+1) & Pattern-insp.: Khan'26, Temporal/DBOS\\
+P03 & B & pattern* & faulty & CONT\_\allowbreak{}1 (MR1) & in=0, k=2; inventory\_\allowbreak{}stock, items & Pattern-insp.: Temporal/DBOS versioning\\
+P04 & A & pattern* & faulty & CONT\_\allowbreak{}1 (MR1) & in=0, k=3; file\_\allowbreak{}hash & Pattern-insp.: Riganelli'19/20, Guo'22\\
+P05 & B & pattern* & faulty & IDEMP (MR4) & in=0, k=1; customer\_\allowbreak{}balance (+4) & Pattern-insp.: Khan'26 (retry key)\\
+P06 & B & pattern* & faulty & CONT\_\allowbreak{}2 (MR2) & in=0, k=1,2; confirmed (+5) & Pattern-insp.: Khan'26, Temporal (split)\\
+\end{longtable}
+\endgroup
+
+\noindent\textbf{Table S3: Semantic Equivalence Proofs for Excluded Mutants.}
+\begin{itemize}\setlength{\itemsep}{2pt}
+\item \textbf{\code{M02\_A\_eq} (Workflow A, \code{data\_loss}):} \code{\_M02AEqWorkflowA} overrides only \code{save\_all()} to blank \code{ui\_buffers['raw\_attachment\_buffer']}. Neither \code{save()} (which serializes $B_k=(I,D,P,R)$ including the SHA-256 \code{file\_hash}), nor \code{restore()}, nor \code{run\_step()}, nor \code{observe()}, nor \code{SubmissionStore.submit()} reads \code{save\_all()} or \code{raw\_attachment\_buffer} after step~3 hashes \code{raw\_content}. Therefore every reachable observation $\mathrm{Obs}_{N_3}$ is bit-identical to golden \code{WorkflowA} (verified 0/50 screening + 0/200 fresh stress violations).
+\item \textbf{\code{M18\_B\_eq} (Workflow B, \code{schema\_expiry\_atomicity}):} \code{\_M18BEqWorkflowB} injects only the benign key \code{snapshot['schema\_version']=1} inside \code{save()}. \code{WorkflowB.restore()} reads exclusively keys \code{\{'I','D','P','R'\}} and ignores unknown keys, leaving all session fields, \code{SQLiteLedger} rows, and observations $\mathrm{Obs}_{N_3}$ bit-identical to golden \code{WorkflowB} (verified 0/50 screening + 0/200 fresh stress violations).
+\end{itemize}
+
+\section*{S4. E2 Six-Metric Cost, Ablations, and Exact McNemar Statistics}
+\begin{table}[h]
+\caption{Table S4: E2 six execution-cost metrics over 34 valid mutants (\code{tables/e2\_cost\_comparison.csv}).}\label{tab:s4}
+\scriptsize
+\setlength{\tabcolsep}{2.3pt}
+\centering
+\begin{tabular}{@{}l r r r r r r r r r r r@{}}
+\toprule
+Cfg & Kill & Chks & WF Ex. & Steps & Save & Rest. & S/R & Time(ms) & RTK & WF/c & S/R/c\\
+\midrule
+MR & 34/34 & 178 & 400 & 1778 & 231 & 231 & 462 & 88.5 & 5.24/3.0 & 2.25 & 2.60\\
+B1 & 0/34 & 1700 & 3400 & 14600 & 0 & 0 & 0 & 424.9 & --- & 2.00 & 0.00\\
+B2 & 15/34 & 5728 & 5728 & 13977 & 11456 & 11456 & 22912 & 798.4 & 1.87/2.0 & 1.00 & 4.00\\
+B4 & 18/34 & 4833 & 9666 & 41266 & 4833 & 4833 & 9666 & 1867.6 & 1.83/2.0 & 2.00 & 2.00\\
+B5 & 21/34 & 3928 & 3928 & 16819 & 7906 & 7906 & 15812 & 808.6 & 1.33/1.0 & 1.00 & 4.03\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{table}[h]
+\caption{Table S5: E2 paired statistical comparisons (\code{tables/e2\_stats.csv}; Exact McNemar for binary \code{kill\_rate}, paired Wilcoxon for censored RTK).}\label{tab:s5}
+\scriptsize
+\setlength{\tabcolsep}{2.2pt}
+\centering
+\begin{tabular}{@{}l l l r r r r r r r@{}}
+\toprule
+Comp. & Metric & Method & MR & Base & $\Delta$ & 95\% CI & $b/c$ & $p_{\mathrm{Holm}}$ & $\hat{A}_{12}$\\
+\midrule
+MR vs B1 & kill\_\allowbreak{}rate & McNemar & 1.00 & 0.00 & 1.00 & [0.86,1.00] & 34/0 & $<2{\times}10^{-8}$ & 1.0000\\
+MR vs B2 & kill\_\allowbreak{}rate & McNemar & 1.00 & 0.44 & 0.56 & [0.37,0.71] & 19/0 & 1.14e-05 & 0.7794\\
+MR vs B4 & kill\_\allowbreak{}rate & McNemar & 1.00 & 0.53 & 0.47 & [0.28,0.63] & 16/0 & 6.1e-05 & 0.7353\\
+MR vs B5 & kill\_\allowbreak{}rate & McNemar & 1.00 & 0.62 & 0.38 & [0.21,0.55] & 13/0 & 0.000244 & 0.6912\\
+MR vs B1 & runs\_\allowbreak{}to\_\allowbreak{}kill & Wilcoxon & -5.24 & -301.00 & 295.76 & [294.26,297.18] & --- & 1.37e-06 & 1.0000\\
+MR vs B2 & runs\_\allowbreak{}to\_\allowbreak{}kill & Wilcoxon & -5.24 & -169.03 & 163.79 & [112.00,215.29] & --- & 0.000305 & 0.6791\\
+MR vs B4 & runs\_\allowbreak{}to\_\allowbreak{}kill & Wilcoxon & -5.24 & -142.62 & 137.38 & [86.18,188.56] & --- & 0.000853 & 0.6107\\
+MR vs B5 & runs\_\allowbreak{}to\_\allowbreak{}kill & Wilcoxon & -5.24 & -115.91 & 110.68 & [66.91,161.82] & --- & 0.034 & 0.4857\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\noindent\textbf{MR Ablation Summary (\code{tables/e2\_mr\_ablation.csv}):} MR (drop none): 34/34 (lost 0); MR\_\allowbreak{}no\_\allowbreak{}MR2 (drop MR2): 31/34 (lost 3); MR\_\allowbreak{}no\_\allowbreak{}MR3 (drop MR3): 30/34 (lost 4); MR\_\allowbreak{}no\_\allowbreak{}MR4 (drop MR4): 26/34 (lost 8); MR\_\allowbreak{}no\_\allowbreak{}MR5 (drop MR5): 33/34 (lost 1); B4 (drop MR2;MR3;MR4;MR5): 18/34 (lost 16).
+
+\section*{S5. E3 Uncontrolled and Controlled 5- and 30-Seed Results}
+\begin{table}[h]
+\caption{Table S6: E3 kill rates, AUC, seed dispersion, and RTK for S1, S2\_ctrl (1-to-1 matched), and S2/B3 (uncontrolled).}\label{tab:s6}
+\scriptsize
+\setlength{\tabcolsep}{1.6pt}
+\centering
+\begin{tabular}{@{}l r r r r r r r r r r@{}}
+\toprule
+Strategy (Seeds) & kr@10 & kr@25 & kr@50 & kr@100 & kr@300 & AUC & SD & W/T/L & Mean RTK & Med.\\
+\midrule
+S1 (5 frozen) & 0.8294 & 1.0000 & 1.0000 & 1.0000 & 1.0000 & 0.9762 & --- & --- & 5.19 & 2.50\\
+S2\_ctrl (5 frozen) & 0.8176 & 0.9471 & 0.9824 & 1.0000 & 1.0000 & 0.9700 & --- & --- & 7.15 & 2.00\\
+S2/B3 (5 frozen) & 0.8059 & 0.9059 & 0.9529 & 1.0000 & 1.0000 & 0.9631 & --- & --- & 8.49 & 2.00\\
+S1 (30 seeds) & 0.8176 & 1.0000 & 1.0000 & 1.0000 & 1.0000 & 0.9757 & 0.0012 & 20/4/6 & 5.22 & 2.50\\
+S2\_ctrl (30 seeds) & 0.8127 & 0.9480 & 0.9892 & 1.0000 & 1.0000 & 0.9707 & 0.0064 & 6/4/20 & 6.86 & 3.00\\
+S2/B3 (30 post-hoc) & 0.7784 & 0.8873 & 0.9539 & 0.9912 & 1.0000 & 0.9572 & 0.0175 & 3/0/27 & 9.77 & 1.75\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{table}[h]
+\caption{Table S7: Controlled E3 paired statistics (\code{tables/e3\_controlled\_stats.csv}) and 30-seed cost (\code{tables/e3\_cost\_comparison.csv}).}\label{tab:s7}
+\scriptsize
+\setlength{\tabcolsep}{2.2pt}
+\centering
+\begin{tabular}{@{}l l r r r r r r r@{}}
+\toprule
+Comparison & Metric & S1 & S2\_ctrl & $\Delta$ & 95\% CI & $W$ & $p_{\mathrm{Holm}}$ & $\hat{A}_{12}$\\
+\midrule
+5 seeds & kill\_\allowbreak{}rate\_\allowbreak{}25 & 1.0000 & 0.9471 & 0.0529 & [0.0000,0.1235] & 0.0 & 0.3331 & 0.5441\\
+5 seeds & kill\_\allowbreak{}rate\_\allowbreak{}50 & 1.0000 & 0.9824 & 0.0176 & [0.0000,0.0412] & 0.0 & 0.3331 & 0.5441\\
+5 seeds & kill\_\allowbreak{}rate\_\allowbreak{}300 & 1.0000 & 1.0000 & 0.0000 & [-0.1015,0.1015] & 0.0 & 1.0000 & 0.5000\\
+5 seeds & auc\_\allowbreak{}norm & 0.9762 & 0.9700 & 0.0062 & [0.0012,0.0124] & 0.0 & 0.0216 & 0.5433\\
+5 seeds & mean\_\allowbreak{}rtk & 5.1882 & 7.1471 & -1.9588 & [-3.8353,-0.3941] & 69.5 & 0.0350 & 0.4576\\
+30 seeds & kill\_\allowbreak{}rate\_\allowbreak{}25 & 1.0000 & 0.9480 & 0.0520 & [0.0078,0.1069] & 0.0 & 0.1537 & 0.5735\\
+30 seeds & kill\_\allowbreak{}rate\_\allowbreak{}50 & 1.0000 & 0.9892 & 0.0108 & [0.0029,0.0216] & 0.0 & 0.1537 & 0.5735\\
+30 seeds & kill\_\allowbreak{}rate\_\allowbreak{}300 & 1.0000 & 1.0000 & 0.0000 & [-0.1015,0.1015] & 0.0 & 1.0000 & 0.5000\\
+30 seeds & auc\_\allowbreak{}norm & 0.9757 & 0.9707 & 0.0050 & [0.0014,0.0091] & 0.0 & 0.0222 & 0.5467\\
+30 seeds & mean\_\allowbreak{}rtk & 5.2165 & 6.8550 & -1.6385 & [-2.9797,-0.5391] & 54.0 & 0.0058 & 0.4429\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\noindent\textbf{30-Seed Cost Totals:} S1: 5321 checks, 11962 wf execs, 53174 steps, 13986 S/R, 2104.6 ms; S2\_\allowbreak{}ctrl: 6992 checks, 15750 wf execs, 68641 steps, 19298 S/R, 2686.2 ms; S2: 9968 checks, 20704 wf execs, 88713 steps, 41420 S/R, 4062.8 ms.
+
+\section*{S6. E4 102-Cell Fault-Masking Summary and Paired McNemar Tests}
+\begin{table}[h]
+\caption{Table S8: E4 fault-masking summary across all 102 combinations (\code{tables/e4\_masking\_summary.csv}).}\label{tab:s8}
+\scriptsize
+\setlength{\tabcolsep}{2.6pt}
+\centering
+\begin{tabular}{@{}l r r r r l r l@{}}
+\toprule
+Noise & $n$ & Genuine & Masked & Mask Rate & Wilson 95\% CI & $N_0$ Polluted & Golden FA (95\% CI)\\
+\midrule
+Z0 & 34 & 34 & 0 & 0.0000 & [0.0000,0.1015] & 34 & 0.0000 [0.0000,0.0095]\\
+Z1 & 34 & 34 & 0 & 0.0000 & [0.0000,0.1015] & 34 & 0.0000 [0.0000,0.0095]\\
+Z2 & 34 & 34 & 0 & 0.0000 & [0.0000,0.1015] & 34 & 0.0000 [0.0000,0.0095]\\
+ALL & 102 & 102 & 0 & 0.0000 & [0.0000,0.0363] & 102 & 0.0000 [0.0000,0.0032]\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{table}[h]
+\caption{Table S9: Key paired Exact McNemar comparisons in E4 ($N_0\!\to\!N_3$ and $Z_2$ leave-one-out ablation).}\label{tab:s9}
+\scriptsize
+\setlength{\tabcolsep}{2.4pt}
+\centering
+\begin{tabular}{@{}l r r r r l r@{}}
+\toprule
+Comparison (400 paired schedules) & $k_1$ & $k_2$ & $b/c$ & $\Delta$ & Newcombe 95\% CI & $p_{\mathrm{Holm}}$\\
+\midrule
+MR Z0: N0 vs N3 & 400 & 0 & 400/0 & 1.0000 & [0.9865,1.0000] & $<2{\times}10^{-8}$\\
+MR Z1: N0 vs N3 & 400 & 0 & 400/0 & 1.0000 & [0.9865,1.0000] & $<2{\times}10^{-8}$\\
+MR Z2: N0 vs N3 & 400 & 0 & 400/0 & 1.0000 & [0.9865,1.0000] & $<2{\times}10^{-8}$\\
+B2 Z0: N0 vs N3 & 0 & 0 & 0/0 & 0.0000 & [-0.0095,0.0095] & 1.0000\\
+B2 Z1: N0 vs N3 & 237 & 0 & 237/0 & 0.5925 & [0.5428,0.6396] & $<2{\times}10^{-8}$\\
+B2 Z2: N0 vs N3 & 400 & 0 & 400/0 & 1.0000 & [0.9865,1.0000] & $<2{\times}10^{-8}$\\
+MR Z2: N3\_\allowbreak{}no\_\allowbreak{}timestamps vs N3 & 400 & 0 & 400/0 & 1.0000 & [0.9865,1.0000] & $<2{\times}10^{-8}$\\
+MR Z2: N3\_\allowbreak{}no\_\allowbreak{}ids vs N3 & 400 & 0 & 400/0 & 1.0000 & [0.9865,1.0000] & $<2{\times}10^{-8}$\\
+MR Z2: N3\_\allowbreak{}no\_\allowbreak{}tokens vs N3 & 400 & 0 & 400/0 & 1.0000 & [0.9865,1.0000] & $<2{\times}10^{-8}$\\
+MR Z2: N3\_\allowbreak{}no\_\allowbreak{}unordered vs N3 & 387 & 0 & 387/0 & 0.9675 & [0.9433,0.9809] & $<2{\times}10^{-8}$\\
+B2 Z2: N3\_\allowbreak{}no\_\allowbreak{}timestamps vs N3 & 400 & 0 & 400/0 & 1.0000 & [0.9865,1.0000] & $<2{\times}10^{-8}$\\
+B2 Z2: N3\_\allowbreak{}no\_\allowbreak{}ids vs N3 & 400 & 0 & 400/0 & 1.0000 & [0.9865,1.0000] & $<2{\times}10^{-8}$\\
+B2 Z2: N3\_\allowbreak{}no\_\allowbreak{}tokens vs N3 & 400 & 0 & 400/0 & 1.0000 & [0.9865,1.0000] & $<2{\times}10^{-8}$\\
+B2 Z2: N3\_\allowbreak{}no\_\allowbreak{}unordered vs N3 & 51 & 0 & 51/0 & 0.1275 & [0.0968,0.1638] & $<2{\times}10^{-8}$\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begingroup
+\scriptsize
+\setlength{\tabcolsep}{2.0pt}
+\begin{longtable}{@{}l c l r r l c c@{}}
+\caption{Table S10: Complete 102-combination E4 fault-masking matrix (\code{tables/e4\_safety\_check.csv}).}\label{tab:s10}\\
+\toprule
+Mutant & $Z$ & Class & $N_0$ RTK & $N_3$ RTK & $N_3$ Diff Fields & Gold FA & Masked\\
+\midrule
+\endfirsthead
+\toprule
+Mutant & $Z$ & Class & $N_0$ RTK & $N_3$ RTK & $N_3$ Diff Fields & Gold FA & Masked\\
+\midrule
+\endhead
+\bottomrule
+\endfoot
+M01\_\allowbreak{}A1 & Z0 & data\_\allowbreak{}loss & 1 & 1 & personal\_\allowbreak{}info.email & 0 & 0\\
+M01\_\allowbreak{}A2 & Z0 & data\_\allowbreak{}loss & 1 & 2 & dependents & 0 & 0\\
+M01\_\allowbreak{}A3 & Z0 & data\_\allowbreak{}loss & 1 & 3 & file\_\allowbreak{}hash & 0 & 0\\
+M02\_\allowbreak{}A & Z0 & data\_\allowbreak{}loss & 1 & 3 & attachment\_\allowbreak{}name, file\_\allowbreak{}hash & 0 & 0\\
+M03\_\allowbreak{}B & Z0 & data\_\allowbreak{}loss & 1 & 2 & customer\_\allowbreak{}balance (+3) & 0 & 0\\
+M04\_\allowbreak{}A & Z0 & identity & 1 & 5 & owner & 0 & 0\\
+M04\_\allowbreak{}B & Z0 & identity & 1 & 4 & cross\_\allowbreak{}user\_\allowbreak{}restore\_\allowbreak{}allowed & 0 & 0\\
+M05\_\allowbreak{}A & Z0 & identity & 1 & 12 & submission\_\allowbreak{}ids (+1) & 0 & 0\\
+M05\_\allowbreak{}B & Z0 & identity & 1 & 9 & customer\_\allowbreak{}balance (+4) & 0 & 0\\
+M06\_\allowbreak{}A & Z0 & identity & 1 & 5 & cross\_\allowbreak{}user\_\allowbreak{}restore\_\allowbreak{}allowed & 0 & 0\\
+M06\_\allowbreak{}B & Z0 & identity & 1 & 4 & alt\_\allowbreak{}device\_\allowbreak{}restore\_\allowbreak{}rejected (+0) & 0 & 0\\
+M07\_\allowbreak{}A & Z0 & step\_\allowbreak{}offset & 1 & 1 & current\_\allowbreak{}step (+5) & 0 & 0\\
+M08\_\allowbreak{}A & Z0 & step\_\allowbreak{}offset & 1 & 1 & dependents, unordered\_\allowbreak{}tags & 0 & 0\\
+M09\_\allowbreak{}B & Z0 & step\_\allowbreak{}offset & 1 & 2 & confirmed (+2) & 0 & 0\\
+M10\_\allowbreak{}A & Z0 & step\_\allowbreak{}offset & 1 & 3 & declared & 0 & 0\\
+M11\_\allowbreak{}A & Z0 & multiplicity & 1 & 12 & submission\_\allowbreak{}ids (+1) & 0 & 0\\
+M11\_\allowbreak{}B & Z0 & multiplicity & 1 & 9 & customer\_\allowbreak{}balance (+4) & 0 & 0\\
+M12\_\allowbreak{}A & Z0 & multiplicity & 1 & 9 & submission\_\allowbreak{}ids (+1) & 0 & 0\\
+M12\_\allowbreak{}B & Z0 & multiplicity & 1 & 7 & customer\_\allowbreak{}balance (+4) & 0 & 0\\
+M13\_\allowbreak{}B & Z0 & multiplicity & 1 & 10 & customer\_\allowbreak{}balance (+3) & 0 & 0\\
+M14\_\allowbreak{}B & Z0 & dep./conn. & 1 & 1 & inventory\_\allowbreak{}stock, items & 0 & 0\\
+M15\_\allowbreak{}A & Z0 & dep./conn. & 1 & 17 & personal\_\allowbreak{}info.email & 0 & 0\\
+M16\_\allowbreak{}B & Z0 & dep./conn. & 1 & 2 & ledger\_\allowbreak{}count (+2) & 0 & 0\\
+M17\_\allowbreak{}A & Z0 & control & 1 & 1 & dependents (+2) & 0 & 0\\
+M18\_\allowbreak{}A & Z0 & schema/at. & 1 & 1 & personal\_\allowbreak{}info.full\_\allowbreak{}name & 0 & 0\\
+M19\_\allowbreak{}B & Z0 & schema/at. & 1 & 2 & inventory\_\allowbreak{}stock, items & 0 & 0\\
+M20\_\allowbreak{}A & Z0 & schema/at. & 1 & 1 & owner & 0 & 0\\
+M21\_\allowbreak{}A & Z0 & schema/at. & 1 & 13 & attachment\_\allowbreak{}name (+2) & 0 & 0\\
+P01 & Z0 & pattern* & 1 & 2 & dependents & 0 & 0\\
+P02 & Z0 & pattern* & 1 & 12 & submission\_\allowbreak{}ids (+1) & 0 & 0\\
+P03 & Z0 & pattern* & 1 & 2 & inventory\_\allowbreak{}stock, items & 0 & 0\\
+P04 & Z0 & pattern* & 1 & 3 & file\_\allowbreak{}hash & 0 & 0\\
+P05 & Z0 & pattern* & 1 & 7 & customer\_\allowbreak{}balance (+4) & 0 & 0\\
+P06 & Z0 & pattern* & 1 & 10 & confirmed (+5) & 0 & 0\\
+M01\_\allowbreak{}A1 & Z1 & data\_\allowbreak{}loss & 1 & 1 & personal\_\allowbreak{}info.email & 0 & 0\\
+M01\_\allowbreak{}A2 & Z1 & data\_\allowbreak{}loss & 1 & 2 & dependents & 0 & 0\\
+M01\_\allowbreak{}A3 & Z1 & data\_\allowbreak{}loss & 1 & 3 & file\_\allowbreak{}hash & 0 & 0\\
+M02\_\allowbreak{}A & Z1 & data\_\allowbreak{}loss & 1 & 3 & attachment\_\allowbreak{}name, file\_\allowbreak{}hash & 0 & 0\\
+M03\_\allowbreak{}B & Z1 & data\_\allowbreak{}loss & 1 & 2 & customer\_\allowbreak{}balance (+3) & 0 & 0\\
+M04\_\allowbreak{}A & Z1 & identity & 1 & 5 & owner & 0 & 0\\
+M04\_\allowbreak{}B & Z1 & identity & 1 & 4 & cross\_\allowbreak{}user\_\allowbreak{}restore\_\allowbreak{}allowed & 0 & 0\\
+M05\_\allowbreak{}A & Z1 & identity & 1 & 12 & submission\_\allowbreak{}ids (+1) & 0 & 0\\
+M05\_\allowbreak{}B & Z1 & identity & 1 & 9 & customer\_\allowbreak{}balance (+4) & 0 & 0\\
+M06\_\allowbreak{}A & Z1 & identity & 1 & 5 & cross\_\allowbreak{}user\_\allowbreak{}restore\_\allowbreak{}allowed & 0 & 0\\
+M06\_\allowbreak{}B & Z1 & identity & 1 & 4 & alt\_\allowbreak{}device\_\allowbreak{}restore\_\allowbreak{}rejected (+0) & 0 & 0\\
+M07\_\allowbreak{}A & Z1 & step\_\allowbreak{}offset & 1 & 1 & current\_\allowbreak{}step (+5) & 0 & 0\\
+M08\_\allowbreak{}A & Z1 & step\_\allowbreak{}offset & 1 & 1 & dependents, unordered\_\allowbreak{}tags & 0 & 0\\
+M09\_\allowbreak{}B & Z1 & step\_\allowbreak{}offset & 1 & 2 & confirmed (+2) & 0 & 0\\
+M10\_\allowbreak{}A & Z1 & step\_\allowbreak{}offset & 1 & 3 & declared & 0 & 0\\
+M11\_\allowbreak{}A & Z1 & multiplicity & 1 & 12 & submission\_\allowbreak{}ids (+1) & 0 & 0\\
+M11\_\allowbreak{}B & Z1 & multiplicity & 1 & 9 & customer\_\allowbreak{}balance (+4) & 0 & 0\\
+M12\_\allowbreak{}A & Z1 & multiplicity & 1 & 9 & submission\_\allowbreak{}ids (+1) & 0 & 0\\
+M12\_\allowbreak{}B & Z1 & multiplicity & 1 & 7 & customer\_\allowbreak{}balance (+4) & 0 & 0\\
+M13\_\allowbreak{}B & Z1 & multiplicity & 1 & 10 & customer\_\allowbreak{}balance (+3) & 0 & 0\\
+M14\_\allowbreak{}B & Z1 & dep./conn. & 1 & 1 & inventory\_\allowbreak{}stock, items & 0 & 0\\
+M15\_\allowbreak{}A & Z1 & dep./conn. & 1 & 17 & personal\_\allowbreak{}info.email & 0 & 0\\
+M16\_\allowbreak{}B & Z1 & dep./conn. & 1 & 2 & ledger\_\allowbreak{}count (+2) & 0 & 0\\
+M17\_\allowbreak{}A & Z1 & control & 1 & 1 & dependents (+2) & 0 & 0\\
+M18\_\allowbreak{}A & Z1 & schema/at. & 1 & 1 & personal\_\allowbreak{}info.full\_\allowbreak{}name & 0 & 0\\
+M19\_\allowbreak{}B & Z1 & schema/at. & 1 & 2 & inventory\_\allowbreak{}stock, items & 0 & 0\\
+M20\_\allowbreak{}A & Z1 & schema/at. & 1 & 1 & owner & 0 & 0\\
+M21\_\allowbreak{}A & Z1 & schema/at. & 1 & 13 & attachment\_\allowbreak{}name (+2) & 0 & 0\\
+P01 & Z1 & pattern* & 1 & 2 & dependents & 0 & 0\\
+P02 & Z1 & pattern* & 1 & 12 & submission\_\allowbreak{}ids (+1) & 0 & 0\\
+P03 & Z1 & pattern* & 1 & 2 & inventory\_\allowbreak{}stock, items & 0 & 0\\
+P04 & Z1 & pattern* & 1 & 3 & file\_\allowbreak{}hash & 0 & 0\\
+P05 & Z1 & pattern* & 1 & 7 & customer\_\allowbreak{}balance (+4) & 0 & 0\\
+P06 & Z1 & pattern* & 1 & 10 & confirmed (+5) & 0 & 0\\
+M01\_\allowbreak{}A1 & Z2 & data\_\allowbreak{}loss & 1 & 1 & personal\_\allowbreak{}info.email & 0 & 0\\
+M01\_\allowbreak{}A2 & Z2 & data\_\allowbreak{}loss & 1 & 2 & dependents & 0 & 0\\
+M01\_\allowbreak{}A3 & Z2 & data\_\allowbreak{}loss & 1 & 3 & file\_\allowbreak{}hash & 0 & 0\\
+M02\_\allowbreak{}A & Z2 & data\_\allowbreak{}loss & 1 & 3 & attachment\_\allowbreak{}name, file\_\allowbreak{}hash & 0 & 0\\
+M03\_\allowbreak{}B & Z2 & data\_\allowbreak{}loss & 1 & 2 & customer\_\allowbreak{}balance (+3) & 0 & 0\\
+M04\_\allowbreak{}A & Z2 & identity & 1 & 5 & owner & 0 & 0\\
+M04\_\allowbreak{}B & Z2 & identity & 1 & 4 & cross\_\allowbreak{}user\_\allowbreak{}restore\_\allowbreak{}allowed & 0 & 0\\
+M05\_\allowbreak{}A & Z2 & identity & 1 & 12 & submission\_\allowbreak{}ids (+1) & 0 & 0\\
+M05\_\allowbreak{}B & Z2 & identity & 1 & 9 & customer\_\allowbreak{}balance (+4) & 0 & 0\\
+M06\_\allowbreak{}A & Z2 & identity & 1 & 5 & cross\_\allowbreak{}user\_\allowbreak{}restore\_\allowbreak{}allowed & 0 & 0\\
+M06\_\allowbreak{}B & Z2 & identity & 1 & 4 & alt\_\allowbreak{}device\_\allowbreak{}restore\_\allowbreak{}rejected (+0) & 0 & 0\\
+M07\_\allowbreak{}A & Z2 & step\_\allowbreak{}offset & 1 & 1 & current\_\allowbreak{}step (+5) & 0 & 0\\
+M08\_\allowbreak{}A & Z2 & step\_\allowbreak{}offset & 1 & 1 & dependents, unordered\_\allowbreak{}tags & 0 & 0\\
+M09\_\allowbreak{}B & Z2 & step\_\allowbreak{}offset & 1 & 2 & confirmed (+2) & 0 & 0\\
+M10\_\allowbreak{}A & Z2 & step\_\allowbreak{}offset & 1 & 3 & declared & 0 & 0\\
+M11\_\allowbreak{}A & Z2 & multiplicity & 1 & 12 & submission\_\allowbreak{}ids (+1) & 0 & 0\\
+M11\_\allowbreak{}B & Z2 & multiplicity & 1 & 9 & customer\_\allowbreak{}balance (+4) & 0 & 0\\
+M12\_\allowbreak{}A & Z2 & multiplicity & 1 & 9 & submission\_\allowbreak{}ids (+1) & 0 & 0\\
+M12\_\allowbreak{}B & Z2 & multiplicity & 1 & 7 & customer\_\allowbreak{}balance (+4) & 0 & 0\\
+M13\_\allowbreak{}B & Z2 & multiplicity & 1 & 10 & customer\_\allowbreak{}balance (+3) & 0 & 0\\
+M14\_\allowbreak{}B & Z2 & dep./conn. & 1 & 1 & inventory\_\allowbreak{}stock, items & 0 & 0\\
+M15\_\allowbreak{}A & Z2 & dep./conn. & 1 & 17 & personal\_\allowbreak{}info.email & 0 & 0\\
+M16\_\allowbreak{}B & Z2 & dep./conn. & 1 & 2 & ledger\_\allowbreak{}count (+2) & 0 & 0\\
+M17\_\allowbreak{}A & Z2 & control & 1 & 1 & dependents (+2) & 0 & 0\\
+M18\_\allowbreak{}A & Z2 & schema/at. & 1 & 1 & personal\_\allowbreak{}info.full\_\allowbreak{}name & 0 & 0\\
+M19\_\allowbreak{}B & Z2 & schema/at. & 1 & 2 & inventory\_\allowbreak{}stock, items & 0 & 0\\
+M20\_\allowbreak{}A & Z2 & schema/at. & 1 & 1 & owner & 0 & 0\\
+M21\_\allowbreak{}A & Z2 & schema/at. & 1 & 13 & attachment\_\allowbreak{}name (+2) & 0 & 0\\
+P01 & Z2 & pattern* & 1 & 2 & dependents & 0 & 0\\
+P02 & Z2 & pattern* & 1 & 12 & submission\_\allowbreak{}ids (+1) & 0 & 0\\
+P03 & Z2 & pattern* & 1 & 2 & inventory\_\allowbreak{}stock, items & 0 & 0\\
+P04 & Z2 & pattern* & 1 & 3 & file\_\allowbreak{}hash & 0 & 0\\
+P05 & Z2 & pattern* & 1 & 7 & customer\_\allowbreak{}balance (+4) & 0 & 0\\
+P06 & Z2 & pattern* & 1 & 10 & confirmed (+5) & 0 & 0\\
+\end{longtable}
+\endgroup
+\end{document}

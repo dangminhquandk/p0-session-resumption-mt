@@ -102,7 +102,7 @@ def test_run_e4_24_cells_safety_check_and_idempotence(tmp_path: Path) -> None:
             assert cell["wilson_ci_high"] < 0.104
             assert cell["below_dld_10_4_pct"] == 1
 
-    assert len(res1["safety_rows"]) == 17
+    assert len(res1["safety_rows"]) == 102
     assert all(r["n3_killed"] == 1 and r["masked_by_n3"] == 0 for r in res1["safety_rows"])
 
     pdf_path = figs_dir / "e4_false_alarms.pdf"

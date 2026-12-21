@@ -15,7 +15,7 @@ from exp.e3 import compute_normalized_auc
 from exp.stats import holm_step_down, vargha_delaney_a12, wilcoxon_paired
 from gen.cuts import validate_cuts_against_config
 from gen.inputs import generate_inputs
-from gen.schedules import generate_s1_schedules, generate_s2_schedules
+from gen.schedules import generate_s1_schedules, generate_s2_controlled_schedules, generate_s2_schedules
 from mut.filter import screen_all_mutants
 
 MULTISEED_RANKING_COLUMNS: tuple[str, ...] = (
@@ -24,10 +24,14 @@ MULTISEED_RANKING_COLUMNS: tuple[str, ...] = (
     "mr_kr300",
     "mr_auc",
     "mr_mean_rtk",
+    "b3_ctrl_killed",
+    "b3_ctrl_auc",
     "b3_killed",
     "b3_kr300",
     "b3_auc",
     "b3_mean_rtk",
+    "b5_killed",
+    "b5_kr300",
     "b4_killed",
     "b4_kr300",
     "b2_killed",
@@ -103,12 +107,16 @@ def run_multiseed_ranking(
     rows: list[dict[str, Any]] = []
     for seed in seeds:
         s1_scheds = {wf: generate_s1_schedules(wf, inputs_by_wf[wf], budget=budget, seed=seed) for wf in ("A", "B")}
+        s2_ctrl_scheds = {wf: generate_s2_controlled_schedules(wf, inputs_by_wf[wf], budget=budget, seed=seed) for wf in ("A", "B")}
         s2_scheds = {wf: generate_s2_schedules(wf, inputs_by_wf[wf], budget=budget, seed=seed) for wf in ("A", "B")}
 
         mr_kills: list[float] = []
         mr_rtks: list[int] = []
+        b3_ctrl_kills: list[float] = []
+        b3_ctrl_rtks: list[int] = []
         b3_kills: list[float] = []
         b3_rtks: list[int] = []
+        b5_kills: list[float] = []
         b4_kills: list[float] = []
         b2_kills: list[float] = []
 
@@ -120,9 +128,25 @@ def run_multiseed_ranking(
             mr_kills.append(float(k_mr))
             mr_rtks.append(rtk_mr if k_mr else budget + 1)
 
+            k_b3c, rtk_b3c = _run_schedule_strategy(s2_ctrl_scheds[wf], bf, sf, norm_level)
+            b3_ctrl_kills.append(float(k_b3c))
+            b3_ctrl_rtks.append(rtk_b3c if k_b3c else budget + 1)
+
             k_b3, rtk_b3 = _run_schedule_strategy(s2_scheds[wf], bf, sf, norm_level)
             b3_kills.append(float(k_b3))
             b3_rtks.append(rtk_b3 if k_b3 else budget + 1)
+
+            out_b5 = evaluate_config_on_target(
+                config_name="B5",
+                workflow_id=wf,
+                inputs=inputs_by_wf[wf],
+                budget=budget,
+                seed=seed,
+                backend_factory=bf,
+                session_factory=sf,
+                norm_level=norm_level,
+            )
+            b5_kills.append(float(out_b5.killed))
 
             out_b4 = evaluate_config_on_target(
                 config_name="B4",
@@ -149,13 +173,17 @@ def run_multiseed_ranking(
             b2_kills.append(float(out_b2.killed))
 
         mr_killed = int(sum(mr_kills))
+        b3_ctrl_killed = int(sum(b3_ctrl_kills))
         b3_killed = int(sum(b3_kills))
+        b5_killed = int(sum(b5_kills))
         b4_killed = int(sum(b4_kills))
         b2_killed = int(sum(b2_kills))
 
         mr_cp = [sum(1.0 for r in mr_rtks if r <= c) / float(n_valid) for c in checkpoints]
+        b3_ctrl_cp = [sum(1.0 for r in b3_ctrl_rtks if r <= c) / float(n_valid) for c in checkpoints]
         b3_cp = [sum(1.0 for r in b3_rtks if r <= c) / float(n_valid) for c in checkpoints]
         mr_auc = round(compute_normalized_auc(mr_cp, checkpoints, budget), 6)
+        b3_ctrl_auc = round(compute_normalized_auc(b3_ctrl_cp, checkpoints, budget), 6)
         b3_auc = round(compute_normalized_auc(b3_cp, checkpoints, budget), 6)
 
         _, p_b1 = wilcoxon_paired(mr_kills, b1_kill_vec, alternative="two-sided")
@@ -174,10 +202,14 @@ def run_multiseed_ranking(
             "mr_kr300": round(mr_killed / float(n_valid), 4),
             "mr_auc": mr_auc,
             "mr_mean_rtk": round(float(statistics.mean(mr_rtks)), 2),
+            "b3_ctrl_killed": b3_ctrl_killed,
+            "b3_ctrl_auc": b3_ctrl_auc,
             "b3_killed": b3_killed,
             "b3_kr300": round(b3_killed / float(n_valid), 4),
             "b3_auc": b3_auc,
             "b3_mean_rtk": round(float(statistics.mean(b3_rtks)), 2),
+            "b5_killed": b5_killed,
+            "b5_kr300": round(b5_killed / float(n_valid), 4),
             "b4_killed": b4_killed,
             "b4_kr300": round(b4_killed / float(n_valid), 4),
             "b2_killed": b2_killed,

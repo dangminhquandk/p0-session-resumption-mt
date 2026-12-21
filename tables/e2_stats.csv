@@ -1,7 +1,9 @@
-comparison,metric,n_mutants,mr_mean,baseline_mean,wilcoxon_stat,p_value,p_value_holm,a12,threshold_a12,meets_a12_threshold,significant_005
-MR vs B1,kill_rate,34,1.0,0.0,0.0,1e-08,2e-08,1.0,0.64,1,1
-MR vs B2,kill_rate,34,1.0,0.4412,0.0,1.307e-05,2.614e-05,0.7794,0.64,1,1
-MR vs B4,kill_rate,34,1.0,0.5294,0.0,6.334e-05,6.334e-05,0.7353,0.64,1,1
-MR vs B1,runs_to_kill_censored,34,-5.2353,-301.0,0.0,3.4e-07,1.03e-06,1.0,0.64,1,1
-MR vs B2,runs_to_kill_censored,34,-5.2353,-169.0294,1.0,0.00010163,0.00020326,0.6791,0.64,1,1
-MR vs B4,runs_to_kill_censored,34,-5.2353,-142.6176,0.0,0.00042626,0.00042626,0.6107,0.64,0,1
+comparison,metric,test_method,n_mutants,mr_mean,baseline_mean,diff_mean,ci_low,ci_high,mcnemar_b,mcnemar_c,wilcoxon_stat,p_value,p_value_holm,a12,threshold_a12,meets_a12_threshold,significant_005
+MR vs B1,kill_rate,exact_mcnemar,34,1,0,1.0,0.8564,1.0,34,0,0.0,0.0,0.0,1.0,0.64,1,1
+MR vs B2,kill_rate,exact_mcnemar,34,1,0.4412,0.5588,0.3657,0.7112,19,0,0.0,3.81e-06,1.144e-05,0.7794,0.64,1,1
+MR vs B4,kill_rate,exact_mcnemar,34,1,0.5294,0.4706,0.2844,0.6326,16,0,0.0,3.052e-05,6.104e-05,0.7353,0.64,1,1
+MR vs B5,kill_rate,exact_mcnemar,34,1,0.6176,0.3824,0.2067,0.5496,13,0,0.0,0.00024414,0.00024414,0.6912,0.64,1,1
+MR vs B1,runs_to_kill_censored,wilcoxon_paired,34,-5.2353,-301.0,295.7647,294.2647,297.1765,,,0.0,3.4e-07,1.37e-06,1.0,0.64,1,1
+MR vs B2,runs_to_kill_censored,wilcoxon_paired,34,-5.2353,-169.0294,163.7941,112.0,215.2941,,,1.0,0.00010163,0.0003049,0.6791,0.64,1,1
+MR vs B4,runs_to_kill_censored,wilcoxon_paired,34,-5.2353,-142.6176,137.3824,86.1765,188.5588,,,0.0,0.00042626,0.00085252,0.6107,0.64,0,1
+MR vs B5,runs_to_kill_censored,wilcoxon_paired,34,-5.2353,-115.9118,110.6765,66.9118,161.8235,,,101.0,0.03399136,0.03399136,0.4857,0.64,0,1

@@ -1,4 +1,9 @@
-"""Real-world pattern-based mutants (P01-P06) implemented via non-invasive subclasses."""
+"""Pattern-inspired mutants (P01-P06) implemented via non-invasive subclasses.
+
+Note: These six mutants are *pattern-inspired* (archetypes derived from published
+literature rather than direct replays of production bug commits). Internal
+``fault_class="pattern_based"`` is retained for CSV/test compatibility.
+"""
 
 from __future__ import annotations
 
@@ -91,7 +96,7 @@ class _P06WorkflowB(WorkflowB):
 
 
 def build_pattern_mutants() -> list[MutantSpec]:
-    """Return the 6 real-world pattern-based mutants P01-P06."""
+    """Return the 6 pattern-inspired mutants P01-P06 (literature-grounded archetypes)."""
     return [
         MutantSpec(
             mutant_id="P01",

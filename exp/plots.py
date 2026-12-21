@@ -19,7 +19,7 @@ _CLASS_LABELS: dict[str, str] = {
     "dependency_connectivity": "Dep./Conn.",
     "control_dependence": "Control Dep.",
     "schema_expiry_atomicity": "Schema/Atom.",
-    "pattern_based": "Pattern",
+    "pattern_based": "Pattern-Insp.",
 }
 
 
@@ -42,17 +42,33 @@ def plot_e2_kill_by_class(
     b1_rates = [float(r["b1_kill_rate"]) for r in by_class_rows]
     b2_rates = [float(r["b2_kill_rate"]) for r in by_class_rows]
     b4_rates = [float(r["b4_kill_rate"]) for r in by_class_rows]
+    has_b5 = all("b5_kill_rate" in r for r in by_class_rows)
+    b5_rates = [float(r["b5_kill_rate"]) for r in by_class_rows] if has_b5 else []
 
     x = np.arange(len(labels), dtype=float)
-    width = 0.19
 
-    fig, ax = plt.subplots(figsize=(10.5, 4.4))
-    series = [
-        ("MR (MR1-MR5)", mr_rates, -1.5 * width, "#1f77b4", None),
-        ("B1 (End-to-End)", b1_rates, -0.5 * width, "#7f7f7f", "//"),
-        ("B2 (DLD-Style)", b2_rates, 0.5 * width, "#ff7f0e", ".."),
-        ("B4 (MR1 Only)", b4_rates, 1.5 * width, "#2ca02c", "\\\\"),
-    ]
+    fig, ax = plt.subplots(figsize=(10.8, 4.5))
+    if has_b5:
+        width = 0.16
+        series = [
+            ("MR (MR1-MR5)", mr_rates, -2.0 * width, "#1f77b4", None),
+            ("B1 (E2E)", b1_rates, -1.0 * width, "#7f7f7f", "//"),
+            ("B2 (DLD-Style)", b2_rates, 0.0 * width, "#ff7f0e", ".."),
+            ("B4 (MR1 Only)", b4_rates, 1.0 * width, "#2ca02c", "\\\\"),
+            ("B5 (Int. E2E+Ref)", b5_rates, 2.0 * width, "#9467bd", "xx"),
+        ]
+        title_str = "E2 (RQ2): Fault Detection by Fault Class (MR Suite vs. B1, B2, B4, B5)"
+        n_cols = 5
+    else:
+        width = 0.19
+        series = [
+            ("MR (MR1-MR5)", mr_rates, -1.5 * width, "#1f77b4", None),
+            ("B1 (End-to-End)", b1_rates, -0.5 * width, "#7f7f7f", "//"),
+            ("B2 (DLD-Style)", b2_rates, 0.5 * width, "#ff7f0e", ".."),
+            ("B4 (MR1 Only)", b4_rates, 1.5 * width, "#2ca02c", "\\\\"),
+        ]
+        title_str = "E2 (RQ2): Fault Detection by Fault Class (MR Suite vs. B1, B2, B4)"
+        n_cols = 4
 
     for label, vals, offset, color, hatch in series:
         bars = ax.bar(
@@ -74,20 +90,20 @@ def plot_e2_kill_by_class(
                     f"{h:.0%}",
                     ha="center",
                     va="bottom",
-                    fontsize=6.5,
+                    fontsize=6.2,
                     rotation=90 if h > 0.1 else 0,
                 )
 
     ax.set_ylabel("Mutation Kill Rate", fontsize=10)
-    ax.set_title("E2 (RQ2): Fault Detection by Fault Class (MR Suite vs. B1, B2, B4)", fontsize=11, pad=26)
+    ax.set_title(title_str, fontsize=11, pad=26)
     ax.set_xticks(x)
-    ax.set_xticklabels(labels, fontsize=8.5)
+    ax.set_xticklabels(labels, fontsize=8.3)
     ax.set_ylim(0.0, 1.15)
     ax.yaxis.grid(True, linestyle="--", alpha=0.45)
     ax.set_axisbelow(True)
     ax.spines["top"].set_visible(False)
     ax.spines["right"].set_visible(False)
-    ax.legend(loc="lower center", bbox_to_anchor=(0.5, 1.01), ncol=4, fontsize=8.5, frameon=True)
+    ax.legend(loc="lower center", bbox_to_anchor=(0.5, 1.01), ncol=n_cols, fontsize=8.0, frameon=True)
 
     fig.tight_layout()
     fig.savefig(out_pdf, format="pdf", metadata={"CreationDate": None})
@@ -115,6 +131,7 @@ def plot_e3_kill_curve(
     fig, ax = plt.subplots(figsize=(8.6, 4.5))
     styles: dict[str, tuple[str, str, str, str, tuple[int, int]]] = {
         "S1": ("S1 Stratified", "#1f77b4", "-", "o", (0, 8)),
+        "S2_ctrl": ("S2_ctrl (Controlled Random)", "#2ca02c", "-.", "^", (0, -22)),
         "S2": ("S2 / B3 Random Cut", "#d62728", "--", "s", (0, -14)),
     }
 
@@ -144,14 +161,14 @@ def plot_e3_kill_curve(
         )
 
         for idx, c in enumerate(cp_list, start=1):
-            if c in (10, 25):
+            if c in (10, 25) and strat in ("S1", "S2"):
                 ax.annotate(
                     f"{ys[idx]:.1%}",
                     (xs[idx], ys[idx]),
                     textcoords="offset points",
                     xytext=text_offset,
                     ha="center",
-                    fontsize=8.0,
+                    fontsize=7.6,
                     color=color,
                     fontweight="bold",
                 )
@@ -162,7 +179,12 @@ def plot_e3_kill_curve(
     ax.set_xticklabels([str(x) for x in xs], fontsize=9.0)
     ax.set_xlabel("Execution Budget (runs per mutant)", fontsize=10)
     ax.set_ylabel("Mean Mutation Kill Rate (5 seeds)", fontsize=10)
-    ax.set_title("E3 (RQ3): Kill Rate vs. Budget — S1 Stratified vs. S2 (B3) Random Cut", fontsize=11)
+    title_txt = (
+        "E3 (RQ3): Kill Rate vs. Budget — S1 vs. S2_ctrl & S2 (B3)"
+        if any(str(r["strategy"]) == "S2_ctrl" for r in summary_rows)
+        else "E3 (RQ3): Kill Rate vs. Budget — S1 Stratified vs. S2 (B3) Random Cut"
+    )
+    ax.set_title(title_txt, fontsize=11)
     ax.yaxis.grid(True, linestyle="--", alpha=0.45)
     ax.xaxis.grid(True, linestyle=":", alpha=0.35)
     ax.set_axisbelow(True)

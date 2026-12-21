@@ -13,13 +13,20 @@ import yaml
 from base.baselines import EvalOutcome, evaluate_config_on_target
 from exp.plots import plot_e2_kill_by_class
 from exp.schema import RunRecord, rewrite_runs_csv_for_exp
-from exp.stats import holm_step_down, vargha_delaney_a12, wilcoxon_paired
+from exp.stats import (
+    exact_mcnemar_test,
+    holm_step_down,
+    paired_diff_bootstrap_ci,
+    paired_proportion_diff_ci,
+    vargha_delaney_a12,
+    wilcoxon_paired,
+)
 from gen.cuts import validate_cuts_against_config
 from gen.inputs import generate_inputs
 from mut.filter import screen_all_mutants
 from mut.registry import FAULT_CLASSES, MutantSpec
 
-PRIMARY_CONFIGS: tuple[str, ...] = ("MR", "B1", "B2", "B4")
+PRIMARY_CONFIGS: tuple[str, ...] = ("MR", "B1", "B2", "B4", "B5")
 ABLATION_CONFIGS: tuple[str, ...] = ("MR_no_MR2", "MR_no_MR3", "MR_no_MR4", "MR_no_MR5")
 ABLATION_DROPPED_MAP: dict[str, str] = {
     "MR": "none",
@@ -53,6 +60,8 @@ E2_BY_CLASS_COLUMNS: tuple[str, ...] = (
     "b2_kill_rate",
     "b4_killed",
     "b4_kill_rate",
+    "b5_killed",
+    "b5_kill_rate",
 )
 
 E2_MATRIX_COLUMNS: tuple[str, ...] = (
@@ -72,7 +81,31 @@ E2_MATRIX_COLUMNS: tuple[str, ...] = (
     "B2_runs_to_kill",
     "B4_killed",
     "B4_runs_to_kill",
+    "B5_killed",
+    "B5_runs_to_kill",
     "uniquely_killed_by",
+)
+
+E2_COST_COLUMNS: tuple[str, ...] = (
+    "config",
+    "n_mutants",
+    "killed",
+    "kill_rate_pct",
+    "golden_false_alarms",
+    "total_test_checks",
+    "total_workflow_executions",
+    "total_executed_steps",
+    "total_save_ops",
+    "total_restore_ops",
+    "total_save_restore_ops",
+    "total_elapsed_ms",
+    "mean_elapsed_ms_per_mutant",
+    "mean_rtk_killed",
+    "median_rtk_killed",
+    "mean_rtk_censored",
+    "mean_wf_execs_per_check",
+    "mean_steps_per_check",
+    "mean_save_restore_per_check",
 )
 
 E2_LOCALIZATION_COLUMNS: tuple[str, ...] = (
@@ -138,9 +171,15 @@ E2_ABLATION_COLUMNS: tuple[str, ...] = (
 E2_STATS_COLUMNS: tuple[str, ...] = (
     "comparison",
     "metric",
+    "test_method",
     "n_mutants",
     "mr_mean",
     "baseline_mean",
+    "diff_mean",
+    "ci_low",
+    "ci_high",
+    "mcnemar_b",
+    "mcnemar_c",
     "wilcoxon_stat",
     "p_value",
     "p_value_holm",
@@ -288,17 +327,28 @@ def run_e2(
                 )
             )
 
-    # Step 3: Overall summary table
+    # Step 3: Overall summary & 6-metric cost table
     n_valid = len(valid_mutants)
     overall_rows: list[dict[str, Any]] = []
+    cost_rows: list[dict[str, Any]] = []
     for cfg_name in PRIMARY_CONFIGS:
         outs = [outcomes_by_cfg[cfg_name][m.mutant_id] for m in valid_mutants]
         killed_count = sum(o.killed for o in outs)
         kill_rate = round(killed_count / n_valid, 4)
         rtk_killed = [o.runs_to_kill for o in outs if o.killed == 1]
+        rtk_censored = [o.runs_to_kill if o.killed == 1 else (budget + 1) for o in outs]
         mean_rtk = round(float(statistics.mean(rtk_killed)), 2) if rtk_killed else 0.0
         median_rtk = round(float(statistics.median(rtk_killed)), 2) if rtk_killed else 0.0
+        mean_rtk_cens = round(float(statistics.mean(rtk_censored)), 2)
         total_runs = sum(o.runs_executed for o in outs)
+        total_wf_execs = sum(o.workflow_executions for o in outs)
+        total_steps = sum(o.executed_steps for o in outs)
+        total_saves = sum(o.save_ops for o in outs)
+        total_restores = sum(o.restore_ops for o in outs)
+        total_sr = sum(o.save_restore_ops for o in outs)
+        total_ms = sum(o.elapsed_ms for o in outs)
+        denom_checks = float(total_runs) if total_runs > 0 else 1.0
+
         overall_rows.append(
             {
                 "config": cfg_name,
@@ -310,6 +360,29 @@ def run_e2(
                 "mean_runs_to_kill_killed": mean_rtk,
                 "median_runs_to_kill_killed": median_rtk,
                 "total_runs_executed": total_runs,
+            }
+        )
+        cost_rows.append(
+            {
+                "config": cfg_name,
+                "n_mutants": n_valid,
+                "killed": killed_count,
+                "kill_rate_pct": f"{kill_rate * 100:.2f}%",
+                "golden_false_alarms": golden_false_alarms[cfg_name],
+                "total_test_checks": total_runs,
+                "total_workflow_executions": total_wf_execs,
+                "total_executed_steps": total_steps,
+                "total_save_ops": total_saves,
+                "total_restore_ops": total_restores,
+                "total_save_restore_ops": total_sr,
+                "total_elapsed_ms": round(total_ms, 3),
+                "mean_elapsed_ms_per_mutant": round(total_ms / n_valid, 3),
+                "mean_rtk_killed": mean_rtk,
+                "median_rtk_killed": median_rtk,
+                "mean_rtk_censored": mean_rtk_cens,
+                "mean_wf_execs_per_check": round(total_wf_execs / denom_checks, 3),
+                "mean_steps_per_check": round(total_steps / denom_checks, 3),
+                "mean_save_restore_per_check": round(total_sr / denom_checks, 3),
             }
         )
 
@@ -324,6 +397,7 @@ def run_e2(
         b1_k = sum(outcomes_by_cfg["B1"][m.mutant_id].killed for m in fc_mutants)
         b2_k = sum(outcomes_by_cfg["B2"][m.mutant_id].killed for m in fc_mutants)
         b4_k = sum(outcomes_by_cfg["B4"][m.mutant_id].killed for m in fc_mutants)
+        b5_k = sum(outcomes_by_cfg["B5"][m.mutant_id].killed for m in fc_mutants)
         by_class_rows.append(
             {
                 "fault_class": fc,
@@ -336,6 +410,8 @@ def run_e2(
                 "b2_kill_rate": round(b2_k / n_fc, 4),
                 "b4_killed": b4_k,
                 "b4_kill_rate": round(b4_k / n_fc, 4),
+                "b5_killed": b5_k,
+                "b5_kill_rate": round(b5_k / n_fc, 4),
             }
         )
 
@@ -349,8 +425,11 @@ def run_e2(
         o_b1 = outcomes_by_cfg["B1"][mid]
         o_b2 = outcomes_by_cfg["B2"][mid]
         o_b4 = outcomes_by_cfg["B4"][mid]
+        o_b5 = outcomes_by_cfg["B5"][mid]
         killers = [
-            c for c, o in (("MR", o_mr), ("B1", o_b1), ("B2", o_b2), ("B4", o_b4)) if o.killed == 1
+            c
+            for c, o in (("MR", o_mr), ("B1", o_b1), ("B2", o_b2), ("B4", o_b4), ("B5", o_b5))
+            if o.killed == 1
         ]
         unique_killer = killers[0] if len(killers) == 1 else ""
         if unique_killer:
@@ -373,6 +452,8 @@ def run_e2(
                 "B2_runs_to_kill": o_b2.runs_to_kill,
                 "B4_killed": o_b4.killed,
                 "B4_runs_to_kill": o_b4.runs_to_kill,
+                "B5_killed": o_b5.killed,
+                "B5_runs_to_kill": o_b5.runs_to_kill,
                 "uniquely_killed_by": unique_killer,
             }
         )
@@ -427,9 +508,9 @@ def run_e2(
             }
         )
 
-    # Step 6: Paired Wilcoxon + Vargha-Delaney A12 + Holm correction
-    baselines = ("B1", "B2", "B4")
-    mr_kill_vec = [float(outcomes_by_cfg["MR"][m.mutant_id].killed) for m in valid_mutants]
+    # Step 6: Exact McNemar (binary paired kill_rate) + paired Wilcoxon (censored RTK) + Holm
+    baselines = ("B1", "B2", "B4", "B5")
+    mr_kill_vec = [int(outcomes_by_cfg["MR"][m.mutant_id].killed) for m in valid_mutants]
     mr_eff_vec = [
         -float(outcomes_by_cfg["MR"][m.mutant_id].runs_to_kill)
         if outcomes_by_cfg["MR"][m.mutant_id].killed == 1
@@ -438,49 +519,85 @@ def run_e2(
     ]
 
     stats_rows: list[dict[str, Any]] = []
-    for metric_name, mr_vec, extract_base in (
-        (
-            "kill_rate",
-            mr_kill_vec,
-            lambda b: [float(outcomes_by_cfg[b][m.mutant_id].killed) for m in valid_mutants],
-        ),
-        (
-            "runs_to_kill_censored",
+    # Family A: paired binary kill_rate -> Exact McNemar + Newcombe 95% paired CI
+    kr_pvals: list[float] = []
+    kr_entries: list[dict[str, Any]] = []
+    for b in baselines:
+        base_vec = [int(outcomes_by_cfg[b][m.mutant_id].killed) for m in valid_mutants]
+        mc_b, mc_c, mc_p = exact_mcnemar_test(mr_kill_vec, base_vec, alternative="two-sided")
+        diff_kr, ci_lo, ci_hi = paired_proportion_diff_ci(mr_kill_vec, base_vec, confidence=0.95)
+        w_stat, _ = wilcoxon_paired(mr_kill_vec, base_vec, alternative="two-sided")
+        a12 = vargha_delaney_a12(mr_kill_vec, base_vec)
+        kr_pvals.append(mc_p)
+        kr_entries.append(
+            {
+                "comparison": f"MR vs {b}",
+                "metric": "kill_rate",
+                "test_method": "exact_mcnemar",
+                "n_mutants": n_valid,
+                "mr_mean": round(statistics.mean(mr_kill_vec), 4),
+                "baseline_mean": round(statistics.mean(base_vec), 4),
+                "diff_mean": round(diff_kr, 4),
+                "ci_low": round(ci_lo, 4),
+                "ci_high": round(ci_hi, 4),
+                "mcnemar_b": mc_b,
+                "mcnemar_c": mc_c,
+                "wilcoxon_stat": round(w_stat, 4),
+                "p_value": round(mc_p, 8),
+                "a12": round(a12, 4),
+                "threshold_a12": a12_threshold,
+                "meets_a12_threshold": int(a12 >= a12_threshold),
+            }
+        )
+    for entry, p_adj in zip(kr_entries, holm_step_down(kr_pvals)):
+        entry["p_value_holm"] = round(p_adj, 8)
+        entry["significant_005"] = int(p_adj < 0.05)
+        stats_rows.append(entry)
+
+    # Family B: paired censored RTK (-RTK so higher is better) -> Wilcoxon + A12 + bootstrap CI
+    rtk_pvals: list[float] = []
+    rtk_entries: list[dict[str, Any]] = []
+    for b_idx, b in enumerate(baselines):
+        base_vec = [
+            -float(outcomes_by_cfg[b][m.mutant_id].runs_to_kill)
+            if outcomes_by_cfg[b][m.mutant_id].killed == 1
+            else -float(budget + 1)
+            for m in valid_mutants
+        ]
+        stat, p_val = wilcoxon_paired(mr_eff_vec, base_vec, alternative="two-sided")
+        a12 = vargha_delaney_a12(mr_eff_vec, base_vec)
+        diff_eff, ci_lo, ci_hi = paired_diff_bootstrap_ci(
             mr_eff_vec,
-            lambda b: [
-                -float(outcomes_by_cfg[b][m.mutant_id].runs_to_kill)
-                if outcomes_by_cfg[b][m.mutant_id].killed == 1
-                else -float(budget + 1)
-                for m in valid_mutants
-            ],
-        ),
-    ):
-        raw_pvals: list[float] = []
-        raw_entries: list[dict[str, Any]] = []
-        for b in baselines:
-            base_vec = extract_base(b)
-            stat, p_val = wilcoxon_paired(mr_vec, base_vec, alternative="two-sided")
-            a12 = vargha_delaney_a12(mr_vec, base_vec)
-            raw_pvals.append(p_val)
-            raw_entries.append(
-                {
-                    "comparison": f"MR vs {b}",
-                    "metric": metric_name,
-                    "n_mutants": n_valid,
-                    "mr_mean": round(statistics.mean(mr_vec), 4),
-                    "baseline_mean": round(statistics.mean(base_vec), 4),
-                    "wilcoxon_stat": round(stat, 4),
-                    "p_value": round(p_val, 8),
-                    "a12": round(a12, 4),
-                    "threshold_a12": a12_threshold,
-                    "meets_a12_threshold": int(a12 >= a12_threshold),
-                }
-            )
-        adj_pvals = holm_step_down(raw_pvals)
-        for entry, p_adj in zip(raw_entries, adj_pvals):
-            entry["p_value_holm"] = round(p_adj, 8)
-            entry["significant_005"] = int(p_adj < 0.05)
-            stats_rows.append(entry)
+            base_vec,
+            confidence=0.95,
+            n_boot=5000,
+            seed=base_seed + 2500 + b_idx,
+        )
+        rtk_pvals.append(p_val)
+        rtk_entries.append(
+            {
+                "comparison": f"MR vs {b}",
+                "metric": "runs_to_kill_censored",
+                "test_method": "wilcoxon_paired",
+                "n_mutants": n_valid,
+                "mr_mean": round(statistics.mean(mr_eff_vec), 4),
+                "baseline_mean": round(statistics.mean(base_vec), 4),
+                "diff_mean": round(diff_eff, 4),
+                "ci_low": round(ci_lo, 4),
+                "ci_high": round(ci_hi, 4),
+                "mcnemar_b": "",
+                "mcnemar_c": "",
+                "wilcoxon_stat": round(stat, 4),
+                "p_value": round(p_val, 8),
+                "a12": round(a12, 4),
+                "threshold_a12": a12_threshold,
+                "meets_a12_threshold": int(a12 >= a12_threshold),
+            }
+        )
+    for entry, p_adj in zip(rtk_entries, holm_step_down(rtk_pvals)):
+        entry["p_value_holm"] = round(p_adj, 8)
+        entry["significant_005"] = int(p_adj < 0.05)
+        stats_rows.append(entry)
 
     # Persist all CSVs, plot, and idempotent runs.csv rows
     rewrite_runs_csv_for_exp(runs_out_path, "E2", e2_records)
@@ -489,6 +606,11 @@ def run_e2(
         tables_dir / "e2_overall.csv",
         E2_OVERALL_COLUMNS,
         [[r[c] for c in E2_OVERALL_COLUMNS] for r in overall_rows],
+    )
+    _write_csv(
+        tables_dir / "e2_cost_comparison.csv",
+        E2_COST_COLUMNS,
+        [[r[c] for c in E2_COST_COLUMNS] for r in cost_rows],
     )
     _write_csv(
         tables_dir / "e2_by_class.csv",
@@ -528,6 +650,7 @@ def run_e2(
         "n_equivalent_removed": len(manifest_rows) - n_valid,
         "n_records": len(e2_records),
         "overall_rows": overall_rows,
+        "cost_rows": cost_rows,
         "by_class_rows": by_class_rows,
         "matrix_rows": matrix_rows,
         "localization_rows": localization_rows,

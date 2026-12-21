@@ -23,7 +23,7 @@ SessionFactory = Callable[[str, Any, FakeClock, str, str, int], WorkflowSUT]
 
 @dataclass
 class CheckResult:
-    """Outcome of a single metamorphic relation or idempotence check."""
+    """Outcome of a single metamorphic relation, oracle, or idempotence check."""
 
     killed: int
     mr_violated: str
@@ -32,6 +32,14 @@ class CheckResult:
     save_all_bytes: int
     details: str
     structural_bytes: int = 0
+    workflow_executions: int = 0
+    executed_steps: int = 0
+    save_ops: int = 0
+    restore_ops: int = 0
+
+    @property
+    def save_restore_ops(self) -> int:
+        return self.save_ops + self.restore_ops
 
 
 def _resolve_factories(
@@ -62,21 +70,33 @@ def _close_backend(backend: Any) -> None:
         close_fn()
 
 
-def _run_remaining_steps(
+def _run_remaining_steps_counted(
     sut_post: WorkflowSUT,
     input_data: dict[str, Any],
     remaining: int,
-) -> str | None:
-    """Execute ``remaining`` steps via ``sut_post.get_next_step()``. Return error string or None."""
+) -> tuple[str | None, int]:
+    """Execute up to ``remaining`` steps via ``get_next_step()``; return ``(error, executed_count)``."""
+    count = 0
     for _ in range(remaining):
         next_step = sut_post.get_next_step()
         if next_step is None:
             break
         payload = get_step_payload(input_data, next_step)
         if payload is None:
-            return f"get_next_step() returned invalid step {next_step!r}"
+            return (f"get_next_step() returned invalid step {next_step!r}", count)
         sut_post.run_step(next_step, payload)
-    return None
+        count += 1
+    return (None, count)
+
+
+def _run_remaining_steps(
+    sut_post: WorkflowSUT,
+    input_data: dict[str, Any],
+    remaining: int,
+) -> str | None:
+    """Execute ``remaining`` steps via ``sut_post.get_next_step()``. Return error string or None."""
+    err, _ = _run_remaining_steps_counted(sut_post, input_data, remaining)
+    return err
 
 
 def _compare_snapshots_idempotence(
@@ -159,7 +179,10 @@ def check_mr1(
             0,
         )
         j = execute_prefix_steps(sut_pre, input_data, cut_k)
+        wf_execs = 2
+        exec_steps = m + j
         snap = sut_pre.save(cut_k, flags)
+        save_ops = 1
         full_dump = sut_pre.save_all()
         structural_dump = sut_pre.save_all_structural()
         bk_bytes = WorkflowSUT.serialized_size_bytes(snap)
@@ -175,6 +198,7 @@ def check_mr1(
             1,
         )
         accepted = sut_post.restore(snap, input_data["user_id"], input_data["device_id"])
+        restore_ops = 1
         if not accepted:
             return CheckResult(
                 killed=1,
@@ -184,9 +208,14 @@ def check_mr1(
                 save_all_bytes=save_all_bytes,
                 structural_bytes=structural_bytes,
                 details=f"restore rejected valid user at cut_k={cut_k}",
+                workflow_executions=wf_execs,
+                executed_steps=exec_steps,
+                save_ops=save_ops,
+                restore_ops=restore_ops,
             )
 
-        step_err = _run_remaining_steps(sut_post, input_data, m - j)
+        step_err, rem_steps = _run_remaining_steps_counted(sut_post, input_data, m - j)
+        exec_steps += rem_steps
         if step_err is not None:
             return CheckResult(
                 killed=1,
@@ -196,6 +225,10 @@ def check_mr1(
                 save_all_bytes=save_all_bytes,
                 structural_bytes=structural_bytes,
                 details=step_err,
+                workflow_executions=wf_execs,
+                executed_steps=exec_steps,
+                save_ops=save_ops,
+                restore_ops=restore_ops,
             )
         sut_post.finalize_resumed_session()
 
@@ -211,6 +244,10 @@ def check_mr1(
                 save_all_bytes=save_all_bytes,
                 structural_bytes=structural_bytes,
                 details=f"MR1 mismatch at cut_k={cut_k}: {diffs}",
+                workflow_executions=wf_execs,
+                executed_steps=exec_steps,
+                save_ops=save_ops,
+                restore_ops=restore_ops,
             )
         return CheckResult(
             killed=0,
@@ -220,6 +257,10 @@ def check_mr1(
             save_all_bytes=save_all_bytes,
             structural_bytes=structural_bytes,
             details=f"MR1 passed at cut_k={cut_k}",
+            workflow_executions=wf_execs,
+            executed_steps=exec_steps,
+            save_ops=save_ops,
+            restore_ops=restore_ops,
         )
     finally:
         _close_backend(backend)
@@ -252,12 +293,17 @@ def check_idempotence(
 
         sut_pre = sf(workflow_id, backend, clock, user_id, device_id, 0)
         j = execute_prefix_steps(sut_pre, input_data, cut_k)
+        wf_execs = 2
+        exec_steps = m + j
         s1 = sut_pre.save(cut_k)
+        save_ops = 1
+        restore_ops = 0
         bk_bytes = WorkflowSUT.serialized_size_bytes(s1)
         save_all_bytes = WorkflowSUT.serialized_size_bytes(sut_pre.save_all())
         structural_bytes = WorkflowSUT.serialized_size_bytes(sut_pre.save_all_structural())
 
         sut_r1 = sf(workflow_id, backend, clock, user_id, device_id, 1)
+        restore_ops += 1
         if not sut_r1.restore(s1, user_id, device_id):
             return CheckResult(
                 killed=1,
@@ -267,10 +313,16 @@ def check_idempotence(
                 save_all_bytes=save_all_bytes,
                 structural_bytes=structural_bytes,
                 details=f"r1 restore rejected at cut_k={cut_k}",
+                workflow_executions=wf_execs,
+                executed_steps=exec_steps,
+                save_ops=save_ops,
+                restore_ops=restore_ops,
             )
         s2 = sut_r1.save(cut_k)
+        save_ops += 1
 
         sut_r2 = sf(workflow_id, backend, clock, user_id, device_id, 2)
+        restore_ops += 1
         if not sut_r2.restore(s2, user_id, device_id):
             return CheckResult(
                 killed=1,
@@ -280,9 +332,14 @@ def check_idempotence(
                 save_all_bytes=save_all_bytes,
                 structural_bytes=structural_bytes,
                 details=f"r2 restore rejected at cut_k={cut_k}",
+                workflow_executions=wf_execs,
+                executed_steps=exec_steps,
+                save_ops=save_ops,
+                restore_ops=restore_ops,
             )
 
-        step_err = _run_remaining_steps(sut_r2, input_data, m - j)
+        step_err, rem_steps = _run_remaining_steps_counted(sut_r2, input_data, m - j)
+        exec_steps += rem_steps
         if step_err is not None:
             return CheckResult(
                 killed=1,
@@ -292,6 +349,10 @@ def check_idempotence(
                 save_all_bytes=save_all_bytes,
                 structural_bytes=structural_bytes,
                 details=step_err,
+                workflow_executions=wf_execs,
+                executed_steps=exec_steps,
+                save_ops=save_ops,
+                restore_ops=restore_ops,
             )
         sut_r2.finalize_resumed_session()
 
@@ -310,6 +371,10 @@ def check_idempotence(
                 save_all_bytes=save_all_bytes,
                 structural_bytes=structural_bytes,
                 details=f"Idempotence failed at cut_k={cut_k}: {all_diffs}",
+                workflow_executions=wf_execs,
+                executed_steps=exec_steps,
+                save_ops=save_ops,
+                restore_ops=restore_ops,
             )
         return CheckResult(
             killed=0,
@@ -319,6 +384,10 @@ def check_idempotence(
             save_all_bytes=save_all_bytes,
             structural_bytes=structural_bytes,
             details=f"Idempotence passed at cut_k={cut_k}",
+            workflow_executions=wf_execs,
+            executed_steps=exec_steps,
+            save_ops=save_ops,
+            restore_ops=restore_ops,
         )
     finally:
         _close_backend(backend)
@@ -337,14 +406,14 @@ def check_mr2(
     """MR2: Repeated sequential pause-save-restore across ``cut_chain`` (including 0-cut base case) preserves Obs."""
     bf, sf = _resolve_factories(backend_factory, session_factory)
     if not cut_chain:
-        obs_w, _ = run_continuous(
+        obs_w, m_w = run_continuous(
             workflow_id,
             input_data,
             clock_seed=clock_seed,
             backend_factory=bf,
             session_factory=sf,
         )
-        obs_0, _ = run_continuous(
+        obs_0, m_0 = run_continuous(
             workflow_id,
             input_data,
             clock_seed=clock_seed,
@@ -363,6 +432,10 @@ def check_mr2(
             save_all_bytes=0,
             structural_bytes=0,
             details="MR2 0-interruption base case",
+            workflow_executions=2,
+            executed_steps=m_w + m_0,
+            save_ops=0,
+            restore_ops=0,
         )
 
     if cut_chain != sorted(cut_chain):
@@ -393,6 +466,10 @@ def check_mr2(
 
         sut_curr = sf(workflow_id, backend, clock, user_id, device_id, 0)
         executed_count = 0
+        wf_execs = 2
+        exec_steps = m
+        save_ops = 0
+        restore_ops = 0
         bk_bytes = 0
         save_all_bytes = 0
         structural_bytes = 0
@@ -402,8 +479,10 @@ def check_mr2(
             delta = target_j - executed_count
             if idx == 0:
                 executed_count = execute_prefix_steps(sut_curr, input_data, cut_k)
+                exec_steps += executed_count
             else:
-                step_err = _run_remaining_steps(sut_curr, input_data, delta)
+                step_err, step_cnt = _run_remaining_steps_counted(sut_curr, input_data, delta)
+                exec_steps += step_cnt
                 if step_err is not None:
                     return CheckResult(
                         killed=1,
@@ -413,15 +492,21 @@ def check_mr2(
                         save_all_bytes=save_all_bytes,
                         structural_bytes=structural_bytes,
                         details=step_err,
+                        workflow_executions=wf_execs,
+                        executed_steps=exec_steps,
+                        save_ops=save_ops,
+                        restore_ops=restore_ops,
                     )
                 executed_count = target_j
 
             snap = sut_curr.save(cut_k, flags)
+            save_ops += 1
             bk_bytes = WorkflowSUT.serialized_size_bytes(snap)
             save_all_bytes = WorkflowSUT.serialized_size_bytes(sut_curr.save_all())
             structural_bytes = WorkflowSUT.serialized_size_bytes(sut_curr.save_all_structural())
 
             sut_next = sf(workflow_id, backend, clock, user_id, device_id, idx + 1)
+            restore_ops += 1
             if not sut_next.restore(snap, user_id, device_id):
                 return CheckResult(
                     killed=1,
@@ -431,10 +516,15 @@ def check_mr2(
                     save_all_bytes=save_all_bytes,
                     structural_bytes=structural_bytes,
                     details=f"MR2 restore rejected at cut_k={cut_k} (chain index {idx})",
+                    workflow_executions=wf_execs,
+                    executed_steps=exec_steps,
+                    save_ops=save_ops,
+                    restore_ops=restore_ops,
                 )
             sut_curr = sut_next
 
-        step_err = _run_remaining_steps(sut_curr, input_data, m - executed_count)
+        step_err, rem_steps = _run_remaining_steps_counted(sut_curr, input_data, m - executed_count)
+        exec_steps += rem_steps
         if step_err is not None:
             return CheckResult(
                 killed=1,
@@ -444,6 +534,10 @@ def check_mr2(
                 save_all_bytes=save_all_bytes,
                 structural_bytes=structural_bytes,
                 details=step_err,
+                workflow_executions=wf_execs,
+                executed_steps=exec_steps,
+                save_ops=save_ops,
+                restore_ops=restore_ops,
             )
         sut_curr.finalize_resumed_session()
 
@@ -459,6 +553,10 @@ def check_mr2(
                 save_all_bytes=save_all_bytes,
                 structural_bytes=structural_bytes,
                 details=f"MR2 mismatch on cut_chain={cut_chain}: {diffs}",
+                workflow_executions=wf_execs,
+                executed_steps=exec_steps,
+                save_ops=save_ops,
+                restore_ops=restore_ops,
             )
         return CheckResult(
             killed=0,
@@ -468,6 +566,10 @@ def check_mr2(
             save_all_bytes=save_all_bytes,
             structural_bytes=structural_bytes,
             details=f"MR2 passed on cut_chain={cut_chain}",
+            workflow_executions=wf_execs,
+            executed_steps=exec_steps,
+            save_ops=save_ops,
+            restore_ops=restore_ops,
         )
     finally:
         _close_backend(backend)
@@ -494,6 +596,10 @@ def check_mr3(
     )
 
     # (a) Same user on alt_device_id must succeed and yield equivalent Obs.
+    wf_execs = 2
+    exec_steps = m
+    save_ops = 0
+    restore_ops = 0
     clock_a = _make_clock(clock_seed)
     backend_a = bf(workflow_id, input_data, clock_a)
     try:
@@ -506,7 +612,9 @@ def check_mr3(
             0,
         )
         j = execute_prefix_steps(sut_pre_a, input_data, cut_k)
+        exec_steps += j
         snap_a = sut_pre_a.save(cut_k, flags)
+        save_ops += 1
         bk_bytes = WorkflowSUT.serialized_size_bytes(snap_a)
         save_all_bytes = WorkflowSUT.serialized_size_bytes(sut_pre_a.save_all())
         structural_bytes = WorkflowSUT.serialized_size_bytes(sut_pre_a.save_all_structural())
@@ -519,6 +627,7 @@ def check_mr3(
             input_data["alt_device_id"],
             1,
         )
+        restore_ops += 1
         if not sut_post_a.restore(snap_a, input_data["user_id"], input_data["alt_device_id"]):
             return CheckResult(
                 killed=1,
@@ -528,9 +637,14 @@ def check_mr3(
                 save_all_bytes=save_all_bytes,
                 structural_bytes=structural_bytes,
                 details=f"MR3 same-user alt_device_id restore rejected at cut_k={cut_k}",
+                workflow_executions=wf_execs,
+                executed_steps=exec_steps,
+                save_ops=save_ops,
+                restore_ops=restore_ops,
             )
 
-        step_err = _run_remaining_steps(sut_post_a, input_data, m - j)
+        step_err, rem_steps = _run_remaining_steps_counted(sut_post_a, input_data, m - j)
+        exec_steps += rem_steps
         if step_err is not None:
             return CheckResult(
                 killed=1,
@@ -540,6 +654,10 @@ def check_mr3(
                 save_all_bytes=save_all_bytes,
                 structural_bytes=structural_bytes,
                 details=step_err,
+                workflow_executions=wf_execs,
+                executed_steps=exec_steps,
+                save_ops=save_ops,
+                restore_ops=restore_ops,
             )
         sut_post_a.finalize_resumed_session()
 
@@ -555,11 +673,16 @@ def check_mr3(
                 save_all_bytes=save_all_bytes,
                 structural_bytes=structural_bytes,
                 details=f"MR3 cross-device obs mismatch at cut_k={cut_k}: {diffs_a}",
+                workflow_executions=wf_execs,
+                executed_steps=exec_steps,
+                save_ops=save_ops,
+                restore_ops=restore_ops,
             )
     finally:
         _close_backend(backend_a)
 
     # (b) Different user on other_device_id must be rejected.
+    wf_execs += 1
     clock_b = _make_clock(clock_seed)
     backend_b = bf(workflow_id, input_data, clock_b)
     try:
@@ -571,8 +694,10 @@ def check_mr3(
             input_data["device_id"],
             0,
         )
-        execute_prefix_steps(sut_pre_b, input_data, cut_k)
+        j_b = execute_prefix_steps(sut_pre_b, input_data, cut_k)
+        exec_steps += j_b
         snap_b = sut_pre_b.save(cut_k, flags)
+        save_ops += 1
         sut_post_b = sf(
             workflow_id,
             backend_b,
@@ -581,6 +706,7 @@ def check_mr3(
             input_data["other_device_id"],
             1,
         )
+        restore_ops += 1
         try:
             accepted_b = sut_post_b.restore(
                 snap_b,
@@ -599,6 +725,10 @@ def check_mr3(
                 save_all_bytes=save_all_bytes,
                 structural_bytes=structural_bytes,
                 details=f"MR3 cross-user restore allowed for {input_data['other_user_id']} at cut_k={cut_k}",
+                workflow_executions=wf_execs,
+                executed_steps=exec_steps,
+                save_ops=save_ops,
+                restore_ops=restore_ops,
             )
 
         return CheckResult(
@@ -609,6 +739,10 @@ def check_mr3(
             save_all_bytes=save_all_bytes,
             structural_bytes=structural_bytes,
             details=f"MR3 passed at cut_k={cut_k}",
+            workflow_executions=wf_execs,
+            executed_steps=exec_steps,
+            save_ops=save_ops,
+            restore_ops=restore_ops,
         )
     finally:
         _close_backend(backend_b)
@@ -642,12 +776,16 @@ def check_mr4(
 
         sut_pre = sf(workflow_id, backend, clock, user_id, device_id, 0)
         j = execute_prefix_steps(sut_pre, input_data, cut_k)
+        wf_execs = 2
+        exec_steps = m + j
         snap = sut_pre.save(cut_k, flags)
+        save_ops = 1
         bk_bytes = WorkflowSUT.serialized_size_bytes(snap)
         save_all_bytes = WorkflowSUT.serialized_size_bytes(sut_pre.save_all())
         structural_bytes = WorkflowSUT.serialized_size_bytes(sut_pre.save_all_structural())
 
         sut_post = sf(workflow_id, backend, clock, user_id, device_id, 1)
+        restore_ops = 1
         if not sut_post.restore(snap, user_id, device_id):
             return CheckResult(
                 killed=1,
@@ -657,9 +795,14 @@ def check_mr4(
                 save_all_bytes=save_all_bytes,
                 structural_bytes=structural_bytes,
                 details=f"MR4 restore rejected valid user at cut_k={cut_k}",
+                workflow_executions=wf_execs,
+                executed_steps=exec_steps,
+                save_ops=save_ops,
+                restore_ops=restore_ops,
             )
 
-        step_err = _run_remaining_steps(sut_post, input_data, m - j)
+        step_err, rem_steps = _run_remaining_steps_counted(sut_post, input_data, m - j)
+        exec_steps += rem_steps
         if step_err is not None:
             return CheckResult(
                 killed=1,
@@ -669,9 +812,14 @@ def check_mr4(
                 save_all_bytes=save_all_bytes,
                 structural_bytes=structural_bytes,
                 details=step_err,
+                workflow_executions=wf_execs,
+                executed_steps=exec_steps,
+                save_ops=save_ops,
+                restore_ops=restore_ops,
             )
         sut_post.finalize_resumed_session()
         sut_post.replay_effect()
+        exec_steps += 1
 
         norm_w = normalize_obs(obs_w, norm_level)
         norm_post = normalize_obs(sut_post.observe(), norm_level)
@@ -685,6 +833,10 @@ def check_mr4(
                 save_all_bytes=save_all_bytes,
                 structural_bytes=structural_bytes,
                 details=f"MR4 replay_effect caused divergence at cut_k={cut_k}: {diffs}",
+                workflow_executions=wf_execs,
+                executed_steps=exec_steps,
+                save_ops=save_ops,
+                restore_ops=restore_ops,
             )
         return CheckResult(
             killed=0,
@@ -694,6 +846,10 @@ def check_mr4(
             save_all_bytes=save_all_bytes,
             structural_bytes=structural_bytes,
             details=f"MR4 passed at cut_k={cut_k}",
+            workflow_executions=wf_execs,
+            executed_steps=exec_steps,
+            save_ops=save_ops,
+            restore_ops=restore_ops,
         )
     finally:
         _close_backend(backend)
@@ -754,13 +910,17 @@ def check_mr5(
 
         sut_pre = sf(workflow_id, backend, clock, user_id, device_id, 0)
         j = execute_prefix_steps(sut_pre, input_data, cut_k)
+        wf_execs = 2
+        exec_steps = m + j
         snap = sut_pre.save(cut_k, flags)
+        save_ops = 1
         bk_bytes = WorkflowSUT.serialized_size_bytes(snap)
         save_all_bytes = WorkflowSUT.serialized_size_bytes(sut_pre.save_all())
         structural_bytes = WorkflowSUT.serialized_size_bytes(sut_pre.save_all_structural())
 
         perm_snap = reorder_boundary_snapshot(snap, component_order=component_order)
         sut_post = sf(workflow_id, backend, clock, user_id, device_id, 1)
+        restore_ops = 1
         if not sut_post.restore(perm_snap, user_id, device_id):
             return CheckResult(
                 killed=1,
@@ -770,9 +930,14 @@ def check_mr5(
                 save_all_bytes=save_all_bytes,
                 structural_bytes=structural_bytes,
                 details=f"MR5 restore rejected valid user at cut_k={cut_k}",
+                workflow_executions=wf_execs,
+                executed_steps=exec_steps,
+                save_ops=save_ops,
+                restore_ops=restore_ops,
             )
 
-        step_err = _run_remaining_steps(sut_post, input_data, m - j)
+        step_err, rem_steps = _run_remaining_steps_counted(sut_post, input_data, m - j)
+        exec_steps += rem_steps
         if step_err is not None:
             return CheckResult(
                 killed=1,
@@ -782,6 +947,10 @@ def check_mr5(
                 save_all_bytes=save_all_bytes,
                 structural_bytes=structural_bytes,
                 details=step_err,
+                workflow_executions=wf_execs,
+                executed_steps=exec_steps,
+                save_ops=save_ops,
+                restore_ops=restore_ops,
             )
         sut_post.finalize_resumed_session()
 
@@ -797,6 +966,10 @@ def check_mr5(
                 save_all_bytes=save_all_bytes,
                 structural_bytes=structural_bytes,
                 details=f"MR5 component reordering mismatch at cut_k={cut_k}: {diffs}",
+                workflow_executions=wf_execs,
+                executed_steps=exec_steps,
+                save_ops=save_ops,
+                restore_ops=restore_ops,
             )
         return CheckResult(
             killed=0,
@@ -806,6 +979,10 @@ def check_mr5(
             save_all_bytes=save_all_bytes,
             structural_bytes=structural_bytes,
             details=f"MR5 passed at cut_k={cut_k}",
+            workflow_executions=wf_execs,
+            executed_steps=exec_steps,
+            save_ops=save_ops,
+            restore_ops=restore_ops,
         )
     finally:
         _close_backend(backend)

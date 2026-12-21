@@ -1,4 +1,4 @@
-"""Deterministic stratified interruption schedule generator (S1) for E2/E3."""
+"""Deterministic interruption schedule generators (S1, S2/B3, S2_ctrl, B5)."""
 
 from __future__ import annotations
 
@@ -176,4 +176,97 @@ def generate_s2_schedules(
             )
         )
 
+    return schedules
+
+
+def generate_s2_controlled_schedules(
+    workflow_id: str,
+    inputs: list[dict[str, Any]],
+    budget: int,
+    seed: int,
+    active_mrs: Sequence[str] = ("MR1", "MR2", "MR3", "MR4", "MR5"),
+) -> list[InterruptionSchedule]:
+    """Generate controlled random-cut schedules (S2_ctrl) paired 1-to-1 with S1.
+
+    Every slot matches S1 identically on input, MR relation, distinct interruption
+    count, and clock_seed; ONLY cut-point selection changes from class-stratified
+    round-robin to uniform random sampling without replacement.
+    """
+    s1_scheds = generate_s1_schedules(
+        workflow_id=workflow_id,
+        inputs=inputs,
+        budget=budget,
+        seed=seed,
+        active_mrs=active_mrs,
+    )
+    cut_rng = random.Random(seed + 700_003)
+    controlled: list[InterruptionSchedule] = []
+
+    for r, s1_sc in enumerate(s1_scheds):
+        valid_cuts = get_valid_cuts(workflow_id, s1_sc.input_data)
+        if s1_sc.mr_name == "MR2":
+            k_count = min(s1_sc.n_interrupts, len(valid_cuts))
+            chosen = sorted(cut_rng.sample(valid_cuts, k=k_count), key=lambda c: c.cut_k)
+            cut_chain = tuple(c.cut_k for c in chosen)
+            cut_class = "+".join(c.cut_class for c in chosen)
+        else:
+            cp = cut_rng.choice(valid_cuts)
+            cut_chain = (cp.cut_k,)
+            cut_class = cp.cut_class
+
+        controlled.append(
+            InterruptionSchedule(
+                schedule_id=f"s2ctrl_{workflow_id}_{s1_sc.mr_name.lower()}_sd{seed}_r{r:03d}_in{s1_sc.input_idx}",
+                strategy="S2_ctrl",
+                workflow_id=workflow_id,
+                input_idx=s1_sc.input_idx,
+                input_data=s1_sc.input_data,
+                mr_name=s1_sc.mr_name,
+                cut_chain=cut_chain,
+                cut_class=cut_class,
+                n_interrupts=s1_sc.n_interrupts,
+                clock_seed=s1_sc.clock_seed,
+            )
+        )
+
+    return controlled
+
+
+def generate_b5_schedules(
+    workflow_id: str,
+    inputs: list[dict[str, Any]],
+    budget: int,
+    seed: int,
+) -> list[InterruptionSchedule]:
+    """Generate random-cut interrupted E2E schedules (B5) with 1..3 distinct cuts."""
+    if budget < 0:
+        raise ValueError(f"budget must be >= 0, got {budget!r}")
+    if budget == 0:
+        return []
+    if not inputs:
+        raise ValueError("inputs must be non-empty when budget > 0")
+
+    rng = random.Random(seed)
+    schedules: list[InterruptionSchedule] = []
+    for r in range(budget):
+        inp_idx = rng.randrange(len(inputs))
+        inp = inputs[inp_idx]
+        valid_cuts = get_valid_cuts(workflow_id, inp)
+        n_int = rng.randint(1, min(3, len(valid_cuts)))
+        clock_seed = rng.randint(1, 1_000_000)
+        chosen = sorted(rng.sample(valid_cuts, k=n_int), key=lambda c: c.cut_k)
+        schedules.append(
+            InterruptionSchedule(
+                schedule_id=f"b5_{workflow_id}_sd{seed}_r{r:03d}_in{inp_idx}",
+                strategy="S2",
+                workflow_id=workflow_id,
+                input_idx=inp_idx,
+                input_data=inp,
+                mr_name="B5",
+                cut_chain=tuple(c.cut_k for c in chosen),
+                cut_class="+".join(c.cut_class for c in chosen),
+                n_interrupts=n_int,
+                clock_seed=clock_seed,
+            )
+        )
     return schedules

@@ -79,3 +79,25 @@ Kiểm định **Wilcoxon signed-rank cặp** theo từng mutant (`n = 34`), đ�
 ## 5. Đoạn nháp cho Mục Results (RQ2 — Bài báo CCIS)
 
 > **Fault Detection vs. Baselines (RQ2).** Screening 36 non-invasive mutants (30 operator-generated across `M01–M21` and 6 pattern-based `P01–P06`) over 50 random inputs removed 2 semantically equivalent mutants (`M02_A_eq`, `M18_B_eq`) and retained 34 valid mutants, with 0 false alarms on both golden workflows across all configurations. Under a 300-run budget per mutant, the stratified `MR1–MR5` suite achieved a **100.00%** kill rate (`34/34`) with 100% domain-accurate field-level localization, outperforming uninterrupted end-to-end testing `B1` (**0.00%**, `0/34`, Holm $p = 2.00 \times 10^{-8}$, $\hat{A}_{12} = 1.0000$), the Data-Loss-Detector-style surface UI oracle `B2` (**44.12%**, `15/34`, Holm $p = 2.61 \times 10^{-5}$, $\hat{A}_{12} = 0.7794$), and single-relation `MR1` testing `B4` (**52.94%**, `18/34`, Holm $p = 6.33 \times 10^{-5}$, $\hat{A}_{12} = 0.7353$). As hypothesized, the sharpest gap appeared on **identity** (`100%` vs. `0%` for `B1`/`B2`/`B4`) and **multiplicity** (`100%` vs. `0%` for `B1`/`B4` and `20%` for `B2`), with 15 mutants uniquely killed by `MR`. Relation ablation confirmed non-redundant contributions from `MR2` (`-3` kills), `MR3` (`-4` kills), `MR4` (`-8` kills), and `MR5` (`-1` kill, `M15_A`).
+
+
+---
+
+## Cập nhật sau Phản biện 19/12/2026 (Oracle độc lập, `B5`, Chi phí 6 chỉ tiêu & Exact McNemar)
+
+* **Xác nhận mutant độc lập (`tables/mutants_independent_audit.csv`):** Module `mut/independent_oracle.py` không import `mr.relations`, kiểm chứng trực tiếp bằng `sut/reference.py` và 5 hợp đồng đặc tả (`SPEC_CONT_1`, `SPEC_CONT_2`, `SPEC_AUTH`, `SPEC_IDEMP`, `SPEC_JSON`). Bản golden A/B đạt 0 vi phạm; 34/36 mutant được xác nhận có lỗi độc lập và 2 mutant (`M02_A_eq`, `M18_B_eq`) được chứng minh tương đương ngữ nghĩa kèm stress test 200 đầu vào mới (0 vi phạm). Nhóm `P01–P06` được gọi chính xác là *pattern-inspired mutants* gắn với nguồn học thuật tương ứng.
+* **Baseline mới `B5` (Interrupted E2E + Reference Oracle):** Chủ động ngắt 1–3 điểm cắt phân biệt rồi đối chiếu `sut/reference.py` (chỉ 1 lượt chạy workflow/check). Đạt **21/34 (61.76%)** (Mean RTK 1.33, Median RTK 1.00), mạnh hơn `B1` (0%), `B2` (44.12%), `B4` (52.94%) nhưng vẫn bỏ sót 13 mutant thuộc nhóm danh tính, lũy đẳng và hoán vị JSON mà chỉ `MR` diệt được.
+* **Exact McNemar Test & Newcombe 95% CI (`tables/e2_stats.csv`):**
+  * `MR vs B1`: `b=34, c=0`, $\Delta=1.0000$ (95% CI `[0.8564, 1.0000]`), $p_{\mathrm{Holm}} < 2 \times 10^{-8}$.
+  * `MR vs B2`: `b=19, c=0`, $\Delta=0.5588$ (95% CI `[0.3657, 0.7112]`), $p_{\mathrm{Holm}} = 1.14 \times 10^{-5}$.
+  * `MR vs B4`: `b=16, c=0`, $\Delta=0.4706$ (95% CI `[0.2844, 0.6326]`), $p_{\mathrm{Holm}} = 6.10 \times 10^{-5}$.
+  * `MR vs B5`: `b=13, c=0`, $\Delta=0.3824$ (95% CI `[0.2067, 0.5496]`), $p_{\mathrm{Holm}} = 2.44 \times 10^{-4}$.
+* **Bảng chi phí 6 chỉ tiêu (`tables/e2_cost_comparison.csv`):**
+
+| Config | Killed | Checks | WF Execs | Exec Steps | Save/Restore | Time (ms) | WF/check | Steps/check | S/R per check |
+| :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| `MR (S1)` | 34/34 (100.00%) | 178 | 400 | 1,778 | 462 | 88.48 | 2.247 | 9.989 | 2.596 |
+| `B1 (E2E)` | 0/34 (0.00%) | 1,700 | 3,400 | 14,600 | 0 | 424.90 | 2.000 | 8.588 | 0.000 |
+| `B2 (DLD)` | 15/34 (44.12%) | 5,728 | 5,728 | 13,977 | 22,912 | 798.45 | 1.000 | 2.440 | 4.000 |
+| `B4 (MR1)` | 18/34 (52.94%) | 4,833 | 9,666 | 41,266 | 9,666 | 1,867.56 | 2.000 | 8.538 | 2.000 |
+| `B5 (Int. E2E+Ref)` | 21/34 (61.76%) | 3,928 | 3,928 | 16,819 | 15,812 | 808.62 | 1.000 | 4.282 | 4.025 |

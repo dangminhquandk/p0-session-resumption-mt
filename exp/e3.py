@@ -14,15 +14,51 @@ import yaml
 from base.baselines import execute_mr_schedule
 from exp.plots import plot_e3_kill_curve
 from exp.schema import RunRecord, rewrite_runs_csv_for_exp
-from exp.stats import holm_step_down, vargha_delaney_a12, wilcoxon_paired
+from exp.stats import (
+    exact_mcnemar_test,
+    holm_step_down,
+    paired_diff_bootstrap_ci,
+    paired_proportion_diff_ci,
+    vargha_delaney_a12,
+    wilcoxon_paired,
+)
 from gen.cuts import validate_cuts_against_config
 from gen.inputs import generate_inputs
-from gen.schedules import InterruptionSchedule, generate_s1_schedules, generate_s2_schedules
+from gen.schedules import (
+    InterruptionSchedule,
+    generate_s1_schedules,
+    generate_s2_controlled_schedules,
+    generate_s2_schedules,
+)
 from mut.filter import screen_all_mutants
 
 E3_STRATEGIES: tuple[tuple[str, str], ...] = (
     ("S1", "MR"),
     ("S2", "B3"),
+)
+
+E3_CTRL_STRATEGIES: tuple[tuple[str, str], ...] = (
+    ("S1", "MR"),
+    ("S2_ctrl", "B3_ctrl"),
+)
+
+E3_COST_COLUMNS: tuple[str, ...] = (
+    "strategy",
+    "config_label",
+    "n_mutants",
+    "n_seeds",
+    "total_test_checks",
+    "total_workflow_executions",
+    "total_executed_steps",
+    "total_save_ops",
+    "total_restore_ops",
+    "total_save_restore_ops",
+    "total_elapsed_ms",
+    "mean_checks_per_mutant_seed",
+    "mean_wf_execs_per_check",
+    "mean_steps_per_check",
+    "mean_save_restore_per_check",
+    "mean_rtk_censored",
 )
 
 E3_BY_MUTANT_COLUMNS: tuple[str, ...] = (
@@ -107,6 +143,12 @@ E3_STATS_COLUMNS: tuple[str, ...] = (
     "s2_mean",
     "s1_median",
     "s2_median",
+    "diff_mean",
+    "ci_low",
+    "ci_high",
+    "mcnemar_b",
+    "mcnemar_c",
+    "mcnemar_p",
     "wilcoxon_stat",
     "p_value",
     "p_value_holm",
@@ -163,7 +205,7 @@ def compute_normalized_auc(
     return auc
 
 
-def _run_schedules_until_kill(
+def _run_schedules_until_kill_with_cost(
     schedules: Sequence[InterruptionSchedule],
     config_label: str,
     strategy: str,
@@ -174,33 +216,43 @@ def _run_schedules_until_kill(
     noise_level: str,
     backend_factory: Any = None,
     session_factory: Any = None,
-) -> tuple[int, int, RunRecord]:
-    """Execute ``schedules`` sequentially until the first kill or budget exhaustion."""
+) -> tuple[int, int, RunRecord, dict[str, float]]:
+    """Execute ``schedules`` sequentially until first kill, returning cost metrics too."""
     t0 = time.perf_counter()
+    tot_wf = 0
+    tot_steps = 0
+    tot_saves = 0
+    tot_restores = 0
     if not schedules:
-        return (
-            0,
-            0,
-            RunRecord(
-                exp="E3",
-                workflow=workflow_id,
-                mutant_id=mutant_id,
-                config=config_label,
-                strategy=strategy,
-                seed=seed,
-                schedule_id=f"{strategy.lower()}_{workflow_id}_sd{seed}_empty",
-                cut_k="none",
-                cut_class="none",
-                n_interrupts=0,
-                killed=0,
-                mr_violated="",
-                diff_fields="",
-                runs_to_kill=0,
-                time_ms=(time.perf_counter() - t0) * 1000.0,
-                norm_level=norm_level,
-                noise_level=noise_level,
-            ),
+        elapsed_ms = (time.perf_counter() - t0) * 1000.0
+        rec = RunRecord(
+            exp="E3",
+            workflow=workflow_id,
+            mutant_id=mutant_id,
+            config=config_label,
+            strategy=strategy,
+            seed=seed,
+            schedule_id=f"{strategy.lower()}_{workflow_id}_sd{seed}_empty",
+            cut_k="none",
+            cut_class="none",
+            n_interrupts=0,
+            killed=0,
+            mr_violated="",
+            diff_fields="",
+            runs_to_kill=0,
+            time_ms=elapsed_ms,
+            norm_level=norm_level,
+            noise_level=noise_level,
         )
+        return 0, 0, rec, {
+            "test_checks": 0.0,
+            "workflow_executions": 0.0,
+            "executed_steps": 0.0,
+            "save_ops": 0.0,
+            "restore_ops": 0.0,
+            "elapsed_ms": elapsed_ms,
+        }
+
     for run_idx, sched in enumerate(schedules, start=1):
         res = execute_mr_schedule(
             sched,
@@ -208,6 +260,10 @@ def _run_schedules_until_kill(
             session_factory=session_factory,
             norm_level=norm_level,
         )
+        tot_wf += res.workflow_executions
+        tot_steps += res.executed_steps
+        tot_saves += res.save_ops
+        tot_restores += res.restore_ops
         if res.killed:
             elapsed_ms = (time.perf_counter() - t0) * 1000.0
             rec = RunRecord(
@@ -229,7 +285,14 @@ def _run_schedules_until_kill(
                 norm_level=norm_level,
                 noise_level=noise_level,
             )
-            return 1, run_idx, rec
+            return 1, run_idx, rec, {
+                "test_checks": float(run_idx),
+                "workflow_executions": float(tot_wf),
+                "executed_steps": float(tot_steps),
+                "save_ops": float(tot_saves),
+                "restore_ops": float(tot_restores),
+                "elapsed_ms": elapsed_ms,
+            }
 
     elapsed_ms = (time.perf_counter() - t0) * 1000.0
     last_sched = schedules[-1]
@@ -252,7 +315,41 @@ def _run_schedules_until_kill(
         norm_level=norm_level,
         noise_level=noise_level,
     )
-    return 0, 0, rec
+    return 0, 0, rec, {
+        "test_checks": float(len(schedules)),
+        "workflow_executions": float(tot_wf),
+        "executed_steps": float(tot_steps),
+        "save_ops": float(tot_saves),
+        "restore_ops": float(tot_restores),
+        "elapsed_ms": elapsed_ms,
+    }
+
+
+def _run_schedules_until_kill(
+    schedules: Sequence[InterruptionSchedule],
+    config_label: str,
+    strategy: str,
+    workflow_id: str,
+    mutant_id: str,
+    seed: int,
+    norm_level: str,
+    noise_level: str,
+    backend_factory: Any = None,
+    session_factory: Any = None,
+) -> tuple[int, int, RunRecord]:
+    k, rtk, rec, _ = _run_schedules_until_kill_with_cost(
+        schedules=schedules,
+        config_label=config_label,
+        strategy=strategy,
+        workflow_id=workflow_id,
+        mutant_id=mutant_id,
+        seed=seed,
+        norm_level=norm_level,
+        noise_level=noise_level,
+        backend_factory=backend_factory,
+        session_factory=session_factory,
+    )
+    return k, rtk, rec
 
 
 def _aggregate_by_mutant_and_summary(
@@ -261,13 +358,14 @@ def _aggregate_by_mutant_and_summary(
     checkpoints: Sequence[int],
     n_seeds: int,
     budget: int,
+    strategies: Sequence[tuple[str, str]] = E3_STRATEGIES,
 ) -> tuple[list[dict[str, Any]], dict[tuple[str, str], dict[str, Any]], list[dict[str, Any]], dict[str, list[list[float]]]]:
     """Aggregate per-mutant curves, overall summary rows, and per-seed curves for a seed set."""
     by_mutant_rows: list[dict[str, Any]] = []
     by_mutant_lookup: dict[tuple[str, str], dict[str, Any]] = {}
     for spec in valid_mutants:
         mid = spec.mutant_id
-        for strat, _ in E3_STRATEGIES:
+        for strat, _ in strategies:
             seed_pairs = outcomes[strat][mid]
             cp_rates: list[float] = []
             for cp in checkpoints:
@@ -307,7 +405,7 @@ def _aggregate_by_mutant_and_summary(
     seed_curves: dict[str, list[list[float]]] = {}
     n_valid = len(valid_mutants)
 
-    for strat, cfg_label in E3_STRATEGIES:
+    for strat, cfg_label in strategies:
         strat_rows = [by_mutant_lookup[(strat, m.mutant_id)] for m in valid_mutants]
         mean_cp_rates = [
             round(float(statistics.mean(r[f"kr_{cp}"] for r in strat_rows)), 4)
@@ -366,32 +464,92 @@ def _compute_e3_stats(
     by_mutant_lookup: dict[tuple[str, str], dict[str, Any]],
     a12_threshold: float,
     a12_trend_threshold: float,
+    s1_key: str = "S1",
+    s2_key: str = "S2",
+    comparison_label: str = "S1 vs S2",
+    include_checkpoints: bool = False,
+    boot_seed: int = 20261207,
 ) -> list[dict[str, Any]]:
-    """Compute paired Wilcoxon, Vargha-Delaney A12, and Holm-adjusted p-values for S1 vs S2."""
+    """Compute paired Wilcoxon, A12, paired bootstrap 95% CI, and Holm-adjusted p-values."""
     n_valid = len(valid_mutants)
-    s1_kr300 = [float(by_mutant_lookup[("S1", m.mutant_id)]["kr_300"]) for m in valid_mutants]
-    s2_kr300 = [float(by_mutant_lookup[("S2", m.mutant_id)]["kr_300"]) for m in valid_mutants]
-    s1_auc = [float(by_mutant_lookup[("S1", m.mutant_id)]["auc_norm"]) for m in valid_mutants]
-    s2_auc = [float(by_mutant_lookup[("S2", m.mutant_id)]["auc_norm"]) for m in valid_mutants]
+    metrics: list[tuple[str, list[float], list[float], bool]] = []
+    if include_checkpoints:
+        for cp in (10, 25, 50, 100):
+            metrics.append(
+                (
+                    f"kill_rate_{cp}",
+                    [float(by_mutant_lookup[(s1_key, m.mutant_id)][f"kr_{cp}"]) for m in valid_mutants],
+                    [float(by_mutant_lookup[(s2_key, m.mutant_id)][f"kr_{cp}"]) for m in valid_mutants],
+                    False,
+                )
+            )
+    metrics.extend(
+        [
+            (
+                "kill_rate_300",
+                [float(by_mutant_lookup[(s1_key, m.mutant_id)]["kr_300"]) for m in valid_mutants],
+                [float(by_mutant_lookup[(s2_key, m.mutant_id)]["kr_300"]) for m in valid_mutants],
+                True,
+            ),
+            (
+                "auc_norm",
+                [float(by_mutant_lookup[(s1_key, m.mutant_id)]["auc_norm"]) for m in valid_mutants],
+                [float(by_mutant_lookup[(s2_key, m.mutant_id)]["auc_norm"]) for m in valid_mutants],
+                True,
+            ),
+        ]
+    )
+    if include_checkpoints:
+        metrics.append(
+            (
+                "mean_rtk",
+                [float(by_mutant_lookup[(s1_key, m.mutant_id)]["mean_runs_to_kill"]) for m in valid_mutants],
+                [float(by_mutant_lookup[(s2_key, m.mutant_id)]["mean_runs_to_kill"]) for m in valid_mutants],
+                False,
+            )
+        )
 
     raw_stats: list[dict[str, Any]] = []
-    raw_pvals: list[float] = []
-    for metric_name, v1, v2 in (
-        ("kill_rate_300", s1_kr300, s2_kr300),
-        ("auc_norm", s1_auc, s2_auc),
-    ):
+    primary_indices: list[int] = []
+    primary_pvals: list[float] = []
+    cp_indices: list[int] = []
+    cp_pvals: list[float] = []
+
+    for idx, (metric_name, v1, v2, is_primary) in enumerate(metrics):
         w_stat, p_val = wilcoxon_paired(v1, v2, alternative="two-sided")
         a12 = vargha_delaney_a12(v1, v2)
-        raw_pvals.append(p_val)
+        is_binary = all(v in (0.0, 1.0) for v in v1) and all(v in (0.0, 1.0) for v in v2)
+        if is_binary:
+            diff_m, ci_lo, ci_hi = paired_proportion_diff_ci(v1, v2, confidence=0.95)
+            mc_b, mc_c, mc_p = exact_mcnemar_test(v1, v2, alternative="two-sided")
+            mc_b_s: Any = mc_b
+            mc_c_s: Any = mc_c
+            mc_p_s: Any = round(mc_p, 8)
+        else:
+            diff_m, ci_lo, ci_hi = paired_diff_bootstrap_ci(
+                v1,
+                v2,
+                confidence=0.95,
+                n_boot=5000,
+                seed=boot_seed + idx * 13,
+            )
+            mc_b_s, mc_c_s, mc_p_s = "", "", ""
+
         raw_stats.append(
             {
-                "comparison": "S1 vs S2",
+                "comparison": comparison_label,
                 "metric": metric_name,
                 "n_mutants": n_valid,
                 "s1_mean": round(float(statistics.mean(v1)), 4),
                 "s2_mean": round(float(statistics.mean(v2)), 4),
                 "s1_median": round(float(statistics.median(v1)), 4),
                 "s2_median": round(float(statistics.median(v2)), 4),
+                "diff_mean": round(diff_m, 4),
+                "ci_low": round(ci_lo, 4),
+                "ci_high": round(ci_hi, 4),
+                "mcnemar_b": mc_b_s,
+                "mcnemar_c": mc_c_s,
+                "mcnemar_p": mc_p_s,
                 "wilcoxon_stat": round(w_stat, 4),
                 "p_value": round(p_val, 8),
                 "a12": round(a12, 4),
@@ -401,14 +559,21 @@ def _compute_e3_stats(
                 "meets_trend_threshold": int(a12 >= a12_trend_threshold),
             }
         )
+        if is_primary:
+            primary_indices.append(idx)
+            primary_pvals.append(p_val)
+        else:
+            cp_indices.append(idx)
+            cp_pvals.append(p_val)
 
-    adj_pvals = holm_step_down(raw_pvals)
-    stats_rows: list[dict[str, Any]] = []
-    for entry, p_adj in zip(raw_stats, adj_pvals):
-        entry["p_value_holm"] = round(p_adj, 8)
-        entry["significant_005"] = int(p_adj < 0.05)
-        stats_rows.append(entry)
-    return stats_rows
+    for idx, p_adj in zip(primary_indices, holm_step_down(primary_pvals)):
+        raw_stats[idx]["p_value_holm"] = round(p_adj, 8)
+        raw_stats[idx]["significant_005"] = int(p_adj < 0.05)
+    if cp_indices:
+        for idx, p_adj in zip(cp_indices, holm_step_down(cp_pvals)):
+            raw_stats[idx]["p_value_holm"] = round(p_adj, 8)
+            raw_stats[idx]["significant_005"] = int(p_adj < 0.05)
+    return raw_stats
 
 
 def _run_e3_sensitivity(
@@ -651,6 +816,177 @@ def run_e3(
         a12_trend_threshold=a12_trend_threshold,
     )
 
+    # Controlled E3 (S1 vs S2_ctrl): exact 1-to-1 matched inputs, MR distribution, n_interrupts, clock_seed
+    ctrl_outcomes: dict[str, dict[str, list[tuple[int, int]]]] = {
+        strat: {m.mutant_id: [] for m in valid_mutants}
+        for strat, _ in E3_CTRL_STRATEGIES
+    }
+    ctrl_cost_totals: dict[str, dict[str, float]] = {
+        strat: {
+            "test_checks": 0.0,
+            "workflow_executions": 0.0,
+            "executed_steps": 0.0,
+            "save_ops": 0.0,
+            "restore_ops": 0.0,
+            "elapsed_ms": 0.0,
+        }
+        for strat in ("S1", "S2_ctrl", "S2")
+    }
+    ctrl_rtk_cens: dict[str, list[int]] = {"S1": [], "S2_ctrl": [], "S2": []}
+    ctrl_by_seed_rows: list[dict[str, Any]] = []
+    ctrl_seed_aucs: dict[str, list[float]] = {strat: [] for strat, _ in E3_CTRL_STRATEGIES}
+    n_valid = len(valid_mutants)
+
+    for seed in sens_seeds:
+        scheds_ctrl_wf: dict[str, dict[str, list[InterruptionSchedule]]] = {
+            "S1": {wf: generate_s1_schedules(wf, inputs_by_wf[wf], budget=budget, seed=seed) for wf in ("A", "B")},
+            "S2_ctrl": {wf: generate_s2_controlled_schedules(wf, inputs_by_wf[wf], budget=budget, seed=seed) for wf in ("A", "B")},
+            "S2": {wf: generate_s2_schedules(wf, inputs_by_wf[wf], budget=budget, seed=seed) for wf in ("A", "B")},
+        }
+        for strat, cfg_label in (("S1", "MR"), ("S2_ctrl", "B3_ctrl"), ("S2", "B3")):
+            seed_pairs: list[tuple[int, int]] = []
+            for spec in valid_mutants:
+                bf, sf = spec.make_factories()
+                k_res, rtk_res, _, cdict = _run_schedules_until_kill_with_cost(
+                    schedules=scheds_ctrl_wf[strat][spec.workflow],
+                    config_label=cfg_label,
+                    strategy=strat,
+                    workflow_id=spec.workflow,
+                    mutant_id=spec.mutant_id,
+                    seed=seed,
+                    norm_level=norm_level,
+                    noise_level=noise_level,
+                    backend_factory=bf,
+                    session_factory=sf,
+                )
+                for ck in ctrl_cost_totals[strat]:
+                    ctrl_cost_totals[strat][ck] += cdict[ck]
+                ctrl_rtk_cens[strat].append(rtk_res if k_res == 1 else (budget + 1))
+                if strat in ("S1", "S2_ctrl"):
+                    ctrl_outcomes[strat][spec.mutant_id].append((k_res, rtk_res))
+                    seed_pairs.append((k_res, rtk_res))
+
+            if strat in ("S1", "S2_ctrl"):
+                cp_rates = [
+                    round(sum(1.0 for k, r in seed_pairs if k == 1 and 1 <= r <= cp) / float(n_valid), 4)
+                    for cp in checkpoints
+                ]
+                auc_seed = round(compute_normalized_auc(cp_rates, checkpoints, budget), 6)
+                ctrl_seed_aucs[strat].append(auc_seed)
+                censored = [r if k == 1 else budget + 1 for k, r in seed_pairs]
+                ctrl_by_seed_rows.append(
+                    {
+                        "seed": seed,
+                        "strategy": strat,
+                        "config_label": cfg_label,
+                        "n_mutants": n_valid,
+                        "kr_10": cp_rates[0],
+                        "kr_25": cp_rates[1],
+                        "kr_50": cp_rates[2],
+                        "kr_100": cp_rates[3],
+                        "kr_300": cp_rates[4],
+                        "auc_norm": auc_seed,
+                        "median_rtk": round(float(statistics.median(censored)), 2),
+                        "mean_rtk": round(float(statistics.mean(censored)), 2),
+                    }
+                )
+
+    # Controlled 5-seed subset (frozen seeds 101..505)
+    ctrl_5_outcomes: dict[str, dict[str, list[tuple[int, int]]]] = {
+        strat: {m.mutant_id: ctrl_outcomes[strat][m.mutant_id][: len(seeds)] for m in valid_mutants}
+        for strat, _ in E3_CTRL_STRATEGIES
+    }
+    _, ctrl_5_lookup, ctrl_5_summary, ctrl_5_curves = _aggregate_by_mutant_and_summary(
+        valid_mutants=valid_mutants,
+        outcomes=ctrl_5_outcomes,
+        checkpoints=checkpoints,
+        n_seeds=len(seeds),
+        budget=budget,
+        strategies=E3_CTRL_STRATEGIES,
+    )
+    ctrl_5_stats = _compute_e3_stats(
+        valid_mutants=valid_mutants,
+        by_mutant_lookup=ctrl_5_lookup,
+        a12_threshold=a12_threshold,
+        a12_trend_threshold=a12_trend_threshold,
+        s1_key="S1",
+        s2_key="S2_ctrl",
+        comparison_label="S1 vs S2_ctrl (5 seeds)",
+        include_checkpoints=True,
+        boot_seed=base_seed + 3100,
+    )
+
+    # Controlled 30-seed full audit
+    ctrl_30_by_mutant, ctrl_30_lookup, ctrl_30_base_summary, _ = _aggregate_by_mutant_and_summary(
+        valid_mutants=valid_mutants,
+        outcomes=ctrl_outcomes,
+        checkpoints=checkpoints,
+        n_seeds=len(sens_seeds),
+        budget=budget,
+        strategies=E3_CTRL_STRATEGIES,
+    )
+    ctrl_30_stats = _compute_e3_stats(
+        valid_mutants=valid_mutants,
+        by_mutant_lookup=ctrl_30_lookup,
+        a12_threshold=a12_threshold,
+        a12_trend_threshold=a12_trend_threshold,
+        s1_key="S1",
+        s2_key="S2_ctrl",
+        comparison_label="S1 vs S2_ctrl (30 seeds)",
+        include_checkpoints=True,
+        boot_seed=base_seed + 3200,
+    )
+
+    s1_c_aucs = ctrl_seed_aucs["S1"]
+    s2c_aucs = ctrl_seed_aucs["S2_ctrl"]
+    c_wins = sum(1 for a, b in zip(s1_c_aucs, s2c_aucs) if a > b)
+    c_ties = sum(1 for a, b in zip(s1_c_aucs, s2c_aucs) if a == b)
+    c_losses = sum(1 for a, b in zip(s1_c_aucs, s2c_aucs) if a < b)
+    ctrl_30_summary: list[dict[str, Any]] = []
+    for row in ctrl_30_base_summary:
+        strat = row["strategy"]
+        aucs = ctrl_seed_aucs[strat]
+        quants = statistics.quantiles(aucs, n=4, method="inclusive")
+        wins, losses = (c_wins, c_losses) if strat == "S1" else (c_losses, c_wins)
+        ctrl_30_summary.append(
+            {
+                **row,
+                "seed_auc_std": round(float(statistics.stdev(aucs)), 6),
+                "seed_auc_min": round(float(min(aucs)), 6),
+                "seed_auc_max": round(float(max(aucs)), 6),
+                "seed_auc_iqr": round(float(quants[2] - quants[0]), 6),
+                "seed_auc_wins": wins,
+                "seed_auc_ties": c_ties,
+                "seed_auc_losses": losses,
+            }
+        )
+
+    e3_cost_rows: list[dict[str, Any]] = []
+    for strat, cfg_label in (("S1", "MR"), ("S2_ctrl", "B3_ctrl"), ("S2", "B3")):
+        ct = ctrl_cost_totals[strat]
+        checks = ct["test_checks"] if ct["test_checks"] > 0 else 1.0
+        tot_sr = ct["save_ops"] + ct["restore_ops"]
+        e3_cost_rows.append(
+            {
+                "strategy": strat,
+                "config_label": cfg_label,
+                "n_mutants": n_valid,
+                "n_seeds": len(sens_seeds),
+                "total_test_checks": int(ct["test_checks"]),
+                "total_workflow_executions": int(ct["workflow_executions"]),
+                "total_executed_steps": int(ct["executed_steps"]),
+                "total_save_ops": int(ct["save_ops"]),
+                "total_restore_ops": int(ct["restore_ops"]),
+                "total_save_restore_ops": int(tot_sr),
+                "total_elapsed_ms": round(ct["elapsed_ms"], 3),
+                "mean_checks_per_mutant_seed": round(ct["test_checks"] / (n_valid * len(sens_seeds)), 2),
+                "mean_wf_execs_per_check": round(ct["workflow_executions"] / checks, 3),
+                "mean_steps_per_check": round(ct["executed_steps"] / checks, 3),
+                "mean_save_restore_per_check": round(tot_sr / checks, 3),
+                "mean_rtk_censored": round(float(statistics.mean(ctrl_rtk_cens[strat])), 2),
+            }
+        )
+
     # Persist outputs idempotently
     rewrite_runs_csv_for_exp(runs_out_path, "E3", e3_records)
 
@@ -689,10 +1025,41 @@ def run_e3(
         E3_STATS_COLUMNS,
         [[r[c] for c in E3_STATS_COLUMNS] for r in sens_stats],
     )
+    _write_csv(
+        tables_dir / "e3_controlled_5seeds.csv",
+        E3_SUMMARY_COLUMNS,
+        [[r[c] for c in E3_SUMMARY_COLUMNS] for r in ctrl_5_summary],
+    )
+    _write_csv(
+        tables_dir / "e3_controlled_30seeds.csv",
+        E3_SENS_SUMMARY_COLUMNS,
+        [[r[c] for c in E3_SENS_SUMMARY_COLUMNS] for r in ctrl_30_summary],
+    )
+    _write_csv(
+        tables_dir / "e3_controlled_by_mutant.csv",
+        E3_BY_MUTANT_COLUMNS,
+        [[r[c] for c in E3_BY_MUTANT_COLUMNS] for r in ctrl_30_by_mutant],
+    )
+    _write_csv(
+        tables_dir / "e3_controlled_by_seed.csv",
+        E3_SENS_BY_SEED_COLUMNS,
+        [[r[c] for c in E3_SENS_BY_SEED_COLUMNS] for r in ctrl_by_seed_rows],
+    )
+    _write_csv(
+        tables_dir / "e3_controlled_stats.csv",
+        E3_STATS_COLUMNS,
+        [[r[c] for c in E3_STATS_COLUMNS] for r in (ctrl_5_stats + ctrl_30_stats)],
+    )
+    _write_csv(
+        tables_dir / "e3_cost_comparison.csv",
+        E3_COST_COLUMNS,
+        [[r[c] for c in E3_COST_COLUMNS] for r in e3_cost_rows],
+    )
 
+    s2_ctrl_5_row = next(r for r in ctrl_5_summary if r["strategy"] == "S2_ctrl")
     plot_e3_kill_curve(
-        summary_rows=summary_rows,
-        seed_curves=seed_curves,
+        summary_rows=[*summary_rows, s2_ctrl_5_row],
+        seed_curves={**seed_curves, "S2_ctrl": ctrl_5_curves["S2_ctrl"]},
         checkpoints=checkpoints,
         out_pdf=figs_dir / "e3_kill_curve.pdf",
         out_png=figs_dir / "e3_kill_curve.png",
@@ -710,6 +1077,10 @@ def run_e3(
         "sens_by_mutant_rows": sens_by_mutant,
         "sens_by_seed_rows": sens_by_seed,
         "sens_stats_rows": sens_stats,
+        "ctrl_5_summary_rows": ctrl_5_summary,
+        "ctrl_30_summary_rows": ctrl_30_summary,
+        "ctrl_stats_rows": ctrl_5_stats + ctrl_30_stats,
+        "e3_cost_rows": e3_cost_rows,
         "seed_curves": seed_curves,
     }
 

@@ -6,7 +6,7 @@
 
 ## Tài liệu Đọc & Báo cáo
 
-Bản thảo bài báo chính nằm tại **[paper/paper.pdf](paper/paper.pdf)** (8 trang CCIS, kèm mã nguồn [paper/paper.tex](paper/paper.tex)). Toàn bộ **10 tệp tài liệu kỹ thuật** hỗ trợ trong thư mục `docs/`:
+Bản thảo bài báo chính nằm tại **[paper/paper.pdf](paper/paper.pdf)** (8 trang CCIS, kèm mã nguồn [paper/paper.tex](paper/paper.tex)) và tài liệu bổ sung tại **[paper/supplementary.pdf](paper/supplementary.pdf)** ([paper/supplementary.tex](paper/supplementary.tex)). Toàn bộ các tệp tài liệu kỹ thuật hỗ trợ trong thư mục `docs/`:
 
 1. **[Đặc tả Kỹ thuật Mục 1 (`SPEC_Section1.pdf`)](docs/SPEC_Section1.pdf)**: Chốt hai quy trình mẫu (Workflow A, B), tập điểm cắt hợp lệ, chuẩn hóa `N0–N3`, bộ quan hệ biến hình và schema 17 cột `data/runs.csv`.
 2. **[Báo cáo Kỹ thuật E1 (`E1_Bao_cao_Nop.pdf`)](docs/E1_Bao_cao_Nop.pdf)** *(bản nguồn [`E1_Bao_cao_Nop.md`](docs/E1_Bao_cao_Nop.md))*: Giải trình chi tiết mô hình toán học của trạng thái biên $B_k = (I, D, P, R)$, kiến trúc mô phỏng Python (`SubmissionStore`, `SQLiteLedger`) và phân tích từng bước trên 4 kịch bản mẫu.
@@ -41,31 +41,32 @@ Bản thảo bài báo chính nằm tại **[paper/paper.pdf](paper/paper.pdf)**
 * `gen/` — Bộ sinh đầu vào tất định (`inputs.py`), bộ liệt kê điểm cắt hợp lệ (`cuts.py`) và lịch gián đoạn `S1` phân lớp / `S2` ngẫu nhiên (`schedules.py`).
 * `mr/` — Bộ chuẩn hóa môi trường `N0–N3` & profile ablation (`normalize.py`), tiêm nhiễu tất định `Z0–Z2` (`noise.py`) và bộ kiểm tra `MR1–MR5` + lũy đẳng (`relations.py`).
 * `exp/` — Schema 17 cột & kiểm tra `freeze_hash` (`schema.py`), hàm thống kê (`stats.py`), vẽ biểu đồ (`plots.py`), pilot (`pilot.py`), `e1_stress.py`, `e3_stress.py` và các kịch bản chính `e1.py`–`e4.py`.
-* `mut/` — 30 mutant sinh tự động (`M01–M21`, `operators.py`), 6 mẫu lỗi thực (`P01–P06`, `patterns.py`), registry (`registry.py`) và bộ lọc tương đương 50 đầu vào (`filter.py`).
-* `base/` — Các baseline đối chứng `B1`, `B2` (DLD-style), `B4` và bộ đánh giá ngân sách (`baselines.py`).
+* `mut/` — 30 mutant sinh tự động (`M01–M21`, `operators.py`), 6 mutant lấy cảm hứng từ mẫu lỗi (*pattern-inspired mutants*, `P01–P06`, `patterns.py`), registry (`registry.py`), bộ lọc tương đương 50 đầu vào (`filter.py`) và oracle đặc tả độc lập (`independent_oracle.py`).
+* `base/` — Các baseline đối chứng `B1`, `B2` (DLD-style), `B4`, `B5` (Interrupted E2E + Reference Oracle) và bộ đánh giá chi phí 6 chỉ tiêu (`baselines.py`).
 * `data/` — File `runs.csv` đầy đủ kết quả thực nghiệm `E1–E4` (17 cột).
-* `tables/`, `figs/` — Các bảng thống kê CSV và biểu đồ `.pdf` / `.png` của E1–E4.
-* `paper/` — Mã nguồn LaTeX (`paper.tex`, `references.bib`, `llncs.cls`, `splncs04.bst`) và bản PDF 8 trang (`paper.pdf`).
-* `tests/` — Kiểm thử đơn vị, hồi quy và đối chiếu số liệu bài báo (`pytest`).
+* `tables/`, `figs/` — Các bảng thống kê CSV (bao gồm `mutants_independent_audit.csv`, `e2_cost_comparison.csv`, `e3_controlled_*.csv`, `e3_cost_comparison.csv`, `e4_masking_summary.csv`) và biểu đồ `.pdf` / `.png` của E1–E4.
+* `paper/` — Mã nguồn LaTeX (`paper.tex`, `supplementary.tex`, `references.bib`, `llncs.cls`, `splncs04.bst`), bản PDF chính 8 trang (`paper.pdf`) và tài liệu bổ sung (`supplementary.pdf`).
+* `tests/` — Kiểm thử đơn vị, hồi quy, kiểm chứng bản sửa đổi và đối chiếu số liệu bài báo (`pytest`).
 
 ---
 
 ## 3. Hướng dẫn Cài đặt & Kiểm chứng
 
 ```bash
-python3 -m venv .venv
-.venv/bin/pip install -r requirements.txt
-
-make check      # Kiểm tra header 17 cột data/runs.csv, freeze_hash configs/freeze.yaml và py_compile
-make test       # Chạy toàn bộ bộ kiểm thử tự động pytest
-make mr1        # Kiểm chứng bản đúng Workflow A và B qua MR1 trên mọi điểm cắt hợp lệ
-make pilot      # Chạy pilot 5 mutant với configs/freeze.yaml -> tables/pilot_5_mutants.csv
-make e1         # Chạy kịch bản E1 (Sufficiency của B_k)
-make stress-e1  # Chạy vòng lặp kiểm thử xoay vòng 120 vòng cho E1 (python -X dev)
-make e2         # Chạy kịch bản E2 (Kill rate: MR vs B1, B2, B4)
-make e3         # Chạy kịch bản E3 (S1 vs S2, gồm độ nhạy 30 seeds)
-make stress-e3  # Chạy kiểm chứng xếp hạng đa hạt giống 30 seeds cho MR, B3, B4, B2, B1
-make e4         # Chạy kịch bản E4 (Báo động giả, flakiness & ablation N0..N3)
-make all        # Chạy tuần tự toàn bộ E1 -> E4 với configs/freeze.yaml
-make paper      # Biên dịch LaTeX + BibTeX cho paper/paper.tex và kiểm tra đúng 8 trang CCIS
+make setup          # Tạo .venv và cài đủ thư viện từ requirements.txt
+make check          # Kiểm tra header 17 cột data/runs.csv, freeze_hash configs/freeze.yaml và py_compile
+make test           # Chạy toàn bộ bộ kiểm thử tự động pytest
+make mr1            # Kiểm chứng bản đúng Workflow A và B qua MR1 trên mọi điểm cắt hợp lệ
+make pilot          # Chạy pilot 5 mutant với configs/freeze.yaml -> tables/pilot_5_mutants.csv
+make audit-mutants  # Kiểm chứng độc lập 36 mutant bằng oracle đặc tả -> tables/mutants_independent_audit.csv
+make e1             # Chạy kịch bản E1 (Sufficiency của B_k)
+make stress-e1      # Chạy vòng lặp kiểm thử xoay vòng 120 vòng cho E1 (python -X dev)
+make e2             # Chạy kịch bản E2 (MR vs B1, B2, B4, B5 + chi phí 6 chỉ tiêu + Exact McNemar)
+make e3             # Chạy kịch bản E3 (S1 vs S2 và đối chứng có kiểm soát S1 vs S2_ctrl trên 5 & 30 seeds)
+make stress-e3      # Chạy kiểm chứng xếp hạng đa hạt giống 30 seeds cho MR, B3_ctrl, B3, B5, B4, B2, B1
+make e4             # Chạy kịch bản E4 (24 ô + 48 ablation + 102 tổ hợp masking + Exact McNemar ghép cặp)
+make all            # Chạy tuần tự toàn bộ E1 -> E4 với configs/freeze.yaml
+make paper          # Biên dịch LaTeX + BibTeX cho paper/paper.tex và kiểm tra đúng 8 trang CCIS
+make supplementary  # Biên dịch paper/supplementary.tex -> paper/supplementary.pdf
+make package        # Đồng bộ PDF rời và đóng gói ZIP sạch không chứa .venv/.git/__pycache__
 ```
