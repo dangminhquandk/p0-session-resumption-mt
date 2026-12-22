@@ -1,5 +1,11 @@
 # Chương 00: Lộ Trình Tổng Quan E3, Toán Học Lịch Cắt `S1` vs. `S2` & Từ Điển Cú Pháp Python Cốt Lõi
 
+## Đồng bộ theo code `426dbca`
+
+E2 dùng Exact McNemar theo cặp mutant, RTK chưa phát hiện nhận điểm phạt 301. E3 lấy trung bình theo seed cho từng mutant rồi ghép 34 cặp để kiểm định. Wilcoxon dùng SciPy `method="auto"`, A12 so mọi cặp chéo hai mẫu, bootstrap 5.000 lần lấy mẫu lại mutant. Holm hiệu chỉnh riêng từng họ chỉ số. Tỷ lệ, AUC và RTK được giữ nguyên độ chính xác đến lúc xuất bảng. Pipeline E3 ghi hai golden S2 ở seed đầu, tương ứng hai workflow; các dòng mutant qua 30 seed là đơn vị đánh giá khác với golden.
+
+Các số liệu trong bảng được đối chiếu với CSV hiện hành. Các đoạn mã có liên kết khoảng dòng được cập nhật theo nguồn hiện tại.
+
 > E3 giữ S1/S2 gốc và bổ sung S1/S2_ctrl ghép slot. S2_ctrl giữ đầu vào, MR, số lần ngắt và seed đồng hồ, chỉ đổi cách chọn điểm cắt. Log có 3.062 dòng cho ba cấu hình qua 30 seed và hai golden. Kết quả AUC kiểm soát 30 seed là 0,9757/0,9707 với Holm p=0,0222 và A12=0,5467.
 
 ---
@@ -46,7 +52,7 @@ stress-e3:
 
 | Khóa trong YAML | Giá trị đóng băng | Ý nghĩa kỹ thuật trong E3 |
 | :--- | :--- | :--- |
-| `frozen` & `freeze_hash` | `true`, `"bba1c7de...e0fc"` | Khóa cứng cấu hình Wave 2 bằng mã băm SHA-256 dài 64 ký tự hex |
+| `frozen` & `freeze_hash` | `true`, `"460ca275...6b9"` | Khóa cứng cấu hình Wave 2 bằng mã băm SHA-256 dài 64 ký tự hex |
 | `base_seed` | `20261207` | Hạt giống gốc để sàng lọc mutant và sinh tập đầu vào đánh giá (`base_seed + 2100` cho A, `base_seed + 2200` cho B — dùng chung chính xác tập input đánh giá của E2) |
 | `e2_screening_inputs` / `e2_eval_inputs` | `50` / `50` | `50` input sàng lọc chọn ra đúng `34` mutant không tương đương; `50` input độc lập dùng để đánh giá `S1` và `S2` |
 | `e3_budget_per_mutant` | `300` | Ngân sách tối đa `300` lịch kiểm thử (`InterruptionSchedule`) cho mỗi cặp `(strategy, seed, mutant)` |
@@ -100,7 +106,7 @@ $$
 
 * **Quy ước `RunRecord.runs_to_kill` vs. Thống kê `censored_rtks`:**
   * Trong log thô [`data/runs.csv`](../../../data/runs.csv), nếu hết `300` lịch mà không diệt được (`killed == 0`, ví dụ 2 dòng chạy trên Golden SUT), cột `runs_to_kill` ghi `0` theo chuẩn schema chung của E1–E4.
-  * Nhưng khi tính trung vị/trung bình số lượt cần để diệt (`median_runs_to_kill`, `mean_runs_to_kill`), nếu để số `0` vào hàm `mean` thì một lần **thất bại không diệt được** lại kéo số lượt chạy trung bình xuống thấp hơn cả diệt ở lượt `1`! Do đó [`exp/e3.py:L1–L1143`](../../../exp/e3.py#L1-L1143) áp dụng **kiểm duyệt phải (right-censoring tại `budget + 1 = 301`)**: `censored_rtks = [r if k == 1 else budget + 1 for k, r in seed_pairs]`.
+  * Nhưng khi tính trung vị/trung bình số lượt cần để diệt (`median_runs_to_kill`, `mean_runs_to_kill`), nếu để số `0` vào hàm `mean` thì một lần **thất bại không diệt được** lại kéo số lượt chạy trung bình xuống thấp hơn cả diệt ở lượt `1`! Do đó [`exp/e3.py:L1–L1153`](../../../exp/e3.py#L1-L1153) áp dụng **kiểm duyệt phải (right-censoring tại `budget + 1 = 301`)**: `censored_rtks = [r if k == 1 else budget + 1 for k, r in seed_pairs]`.
 * **Ba chỉ số RTK trong bảng tổng hợp (`tables/e3.csv`):**
   1. `median_mutant_rtk`: Lấy trung vị qua 5 seeds cho từng mutant trước, rồi lấy trung vị trên 34 giá trị trung vị mutant.
   2. `mean_mutant_rtk`: Lấy trung bình qua 5 seeds cho từng mutant trước, rồi lấy trung bình cộng trên 34 mutant (`5.19` ở `S1` vs `8.49` ở `S2`).
@@ -128,7 +134,7 @@ Ngoài các cú pháp nền tảng như `@dataclass(frozen=True)`, `Path`, `csv.
 
 ### 4.1 Giải nén sao `*` vào đầu danh sách & Tích phân hình thang với `sum(...)`
 
-* **Ví dụ ([exp/e3.py:L1–L1143](../../../exp/e3.py#L1-L1143)):**
+* **Ví dụ ([exp/e3.py:L1–L1153](../../../exp/e3.py#L1-L1153)):**
   ```python
   xs = [0, *[int(c) for c in checkpoints]]
   ys = [0.0, *[float(v) for v in kill_rates]]
@@ -138,7 +144,7 @@ Ngoài các cú pháp nền tảng như `@dataclass(frozen=True)`, `Path`, `csv.
 
 ### 4.2 Ghép cặp song song bằng `zip(...)`
 
-* **Ví dụ ([exp/e3.py:L1–L1143](../../../exp/e3.py#L1-L1143) và [L1–L1143](../../../exp/e3.py#L1-L1143)):**
+* **Ví dụ ([exp/e3.py:L1–L1153](../../../exp/e3.py#L1-L1153) và [L1–L1153](../../../exp/e3.py#L1-L1153)):**
   ```python
   for entry, p_adj in zip(raw_stats, adj_pvals):
       entry["p_value_holm"] = round(p_adj, 8)
@@ -148,7 +154,7 @@ Ngoài các cú pháp nền tảng như `@dataclass(frozen=True)`, `Path`, `csv.
 
 ### 4.3 Bộ tứ hàm thống kê chuẩn trong module `statistics` (`mean`, `median`, `stdev`, `quantiles`)
 
-* **Ví dụ ([exp/e3.py:L1–L1143](../../../exp/e3.py#L1-L1143), [L1–L1143](../../../exp/e3.py#L1-L1143)):**
+* **Ví dụ ([exp/e3.py:L1–L1153](../../../exp/e3.py#L1-L1153), [L1–L1153](../../../exp/e3.py#L1-L1153)):**
   * `statistics.mean(seq)`: Trung bình cộng $\frac{1}{n}\sum x_i$.
   * `statistics.median(seq)`: Trung vị — tự động lấy trung bình cộng 2 số đứng giữa khi $n$ chẵn (ví dụ $n = 30$ hoặc $n = 34$), và lấy đúng số đứng giữa khi $n$ lẻ (ví dụ $n = 5$ seeds).
   * `statistics.stdev(aucs)`: Độ lệch chuẩn mẫu hiệu chỉnh Bessel chia cho $\sqrt{n - 1}$ (yêu cầu `len(aucs) > 1`).
@@ -156,13 +162,13 @@ Ngoài các cú pháp nền tảng như `@dataclass(frozen=True)`, `Path`, `csv.
 
 ### 4.4 Bộ nhớ đệm khóa Tuple (`cached_by_seed`) & Khởi tạo lười (`Lazy Initialization`)
 
-* **Ví dụ ([exp/e3.py:L1–L1143](../../../exp/e3.py#L1-L1143), [L1–L1143](../../../exp/e3.py#L1-L1143)):**
+* **Ví dụ ([exp/e3.py:L1–L1153](../../../exp/e3.py#L1-L1153), [L1–L1153](../../../exp/e3.py#L1-L1153)):**
   * Trong Python, `tuple` là bất biến (*hashable*) nên dùng làm khóa `dict` cực kỳ gọn: `cached_by_seed[(strat, seed, spec.mutant_id)] = (killed, rtk)`.
   * Khi `_run_e3_sensitivity` duyệt qua 30 seeds `[101..3030]`, 5 seeds đầu `[101..505]` đều khớp `if cache_key in cached_by_seed:`. Nhờ đặt `scheds_cache = None` ở đầu vòng lặp seed và chỉ gọi `generate_s1_schedules`/`generate_s2_schedules` khi rơi vào nhánh `else:` (`if scheds_cache is None:`), chương trình **tiết kiệm 100% chi phí vừa sinh lịch vừa chạy lại SUT** cho 5 seeds đầu tiên!
 
 ### 4.5 Trải từ điển bất biến (`Dictionary Unpacking` `{**row, ...}`)
 
-* **Ví dụ ([exp/e3.py:L1–L1143](../../../exp/e3.py#L1-L1143)):**
+* **Ví dụ ([exp/e3.py:L1–L1153](../../../exp/e3.py#L1-L1153)):**
   ```python
   sens_summary.append({**row, "seed_auc_std": ..., "seed_auc_wins": wins, ...})
   ```

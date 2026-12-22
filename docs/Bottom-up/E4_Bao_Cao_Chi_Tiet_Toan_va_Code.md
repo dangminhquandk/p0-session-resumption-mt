@@ -1,6 +1,16 @@
 # Báo cáo Kỹ thuật Chi tiết Thực nghiệm E4 (RQ4): Từ Bài toán Báo động Giả & Flakiness trong CI/CD, Mô hình Toán Nhiễu–Chuẩn hóa đến Giải phẫu 100% Mã nguồn (Bottom-Up)
 
-> E4 đánh giá 24 ô chính, 48 ô ablation và 102 tổ hợp safety trên đủ 34 mutant × Z0/Z1/Z2. Lỗi N3 được phát lại bằng oracle độc lập tại đúng lịch và seed nhiễu. Log có 9.804 dòng E4 trên tổng 13.996 dòng. N3 vẫn xác nhận 102/102 lỗi và không có báo động giả trên golden.
+## Đồng bộ theo code `426dbca`
+
+Trước chuẩn hóa, [`sut/inspection.py`](../../sut/inspection.py) chụp trạng thái bền vững và kiểm tra hai chiều order–ledger, chủ thể, số tiền, trạng thái xác nhận và tham chiếu ID. ID sai kiểu và danh sách ID null được trả thành diff. [`mr/normalize.py`](../../mr/normalize.py) giữ ID sai kiểu để comparator JSON phân biệt boolean với số. N3 vẫn gán nhãn ID trong từng quan sát sau lớp kiểm tra này.
+
+MR3 thử user khác trên ba thiết bị original/alt/other và so backend trước/sau. MR4 và hợp đồng IDEMP gọi hai `replay_effect()` liên tiếp rồi so trạng thái trước/sau với tham chiếu. Các checker kiểm tra kết thúc workflow. [`mut/independent_oracle.py`](../../mut/independent_oracle.py) duyệt cả chuỗi hai và ba cut phân biệt. Oracle dùng đặc tả riêng và cùng một số helper chuẩn hóa/kiểm tra bền vững với MR.
+
+Bảng thành phần có 24 ô cumulative và 24 ô leave-one-out. Safety có 34 mutant × ba mức nhiễu; mỗi tổ hợp tìm witness đầu tiên rồi kiểm tra golden và hợp đồng độc lập cùng lịch/seed. CSV vẫn xuất Wilson cho 102 tổ hợp và kiểm định với hằng số DLD 0,104. Đây là mô tả cách code tính; suy luận quần thể từ các quan sát lặp theo mutant cần thận trọng. DLD gốc báo tỷ lệ vi phạm giả trung bình theo ứng dụng, khác mẫu số lịch golden của P0.
+
+Các số liệu trong bảng được đối chiếu với CSV hiện hành. Các đoạn mã có liên kết khoảng dòng được cập nhật theo nguồn hiện tại.
+
+> E4 đánh giá 24 ô chính, 48 ô trong bảng thành phần (24 cumulative và 24 leave-one-out) và 102 tổ hợp safety trên đủ 34 mutant × Z0/Z1/Z2. Lỗi N3 được phát lại bằng oracle độc lập tại đúng lịch và seed nhiễu. Log có 9.804 dòng E4 trên tổng 13.996 dòng. N3 vẫn xác nhận 102/102 lỗi và không có báo động giả trên golden.
 
 ---
 
@@ -324,7 +334,7 @@ Chương này trình bày **các khối mã nguồn nguyên bản (không cắt 
 
 ### 5.1. Tầng 1 (Đáy) — Bộ Chuẩn hóa 8 Hồ sơ & Bộ Tiêm Nhiễu Tất định Z0–Z2 (`mr/`)
 
-#### File 1: `mr/normalize.py` (161 dòng)
+#### File 1: `mr/normalize.py` (172 dòng)
 
 Liên kết nguồn: [`../mr/normalize.py`](../../mr/normalize.py)
 
@@ -335,13 +345,13 @@ Liên kết nguồn: [`../mr/normalize.py`](../../mr/normalize.py)
 
 ```python
    1: """Observation normalization (N0-N3) and field-level diffing for metamorphic checks."""
-   2: 
+   2:
    3: from __future__ import annotations
-   4: 
+   4:
    5: import copy
    6: import json
    7: from typing import Any, Sequence
-   8: 
+   8:
    9: VALID_NORM_LEVELS: tuple[str, ...] = ("N0", "N1", "N2", "N3")
   10: NORM_PROFILE_FLAGS: dict[str, tuple[bool, bool, bool, bool]] = {
   11:     "N0": (False, False, False, False),
@@ -354,7 +364,7 @@ Liên kết nguồn: [`../mr/normalize.py`](../../mr/normalize.py)
   18:     "N3_no_unordered": (True, True, True, False),
   19: }
   20: VALID_NORM_PROFILES: tuple[str, ...] = tuple(NORM_PROFILE_FLAGS.keys())
-  21: 
+  21:
   22: _TIMESTAMP_KEYS: frozenset[str] = frozenset(
   23:     {"timestamps", "created_at", "updated_at", "submitted_at"}
   24: )
@@ -366,31 +376,31 @@ Liên kết nguồn: [`../mr/normalize.py`](../../mr/normalize.py)
   30: _UNORDERED_LIST_KEYS: frozenset[str] = frozenset({"unordered_tags", "dependents", "items"})
   31: _DRILL_KEYS: frozenset[str] = frozenset({"final_record", "final_order"})
   32: _NESTED_STRUCT_KEYS: frozenset[str] = frozenset({"personal_info"})
-  33: 
-  34: 
+  33:
+  34:
   35: class _IdCanonicalizer:
   36:     """Assigns deterministic sequential tags ('id_0', 'inv_0', ...) within one Obs."""
-  37: 
+  37:
   38:     def __init__(self) -> None:
   39:         self._id_map: dict[str, str] = {}
   40:         self._inv_map: dict[str, str] = {}
-  41: 
+  41:
   42:     def canonical_id(self, value: Any) -> Any:
-  43:         if value is None or value == "":
+  43:         if not isinstance(value, str) or value == "":
   44:             return value
-  45:         key = repr(value) if not isinstance(value, str) else f"s:{value}"
+  45:         key = f"s:{value}"
   46:         if key not in self._id_map:
   47:             self._id_map[key] = f"id_{len(self._id_map)}"
   48:         return self._id_map[key]
-  49: 
+  49:
   50:     def canonical_invoice(self, value: Any) -> Any:
-  51:         if value is None or value == "":
+  51:         if not isinstance(value, str) or value == "":
   52:             return value
-  53:         key = repr(value) if not isinstance(value, str) else f"s:{value}"
+  53:         key = f"s:{value}"
   54:         if key not in self._inv_map:
   55:             self._inv_map[key] = f"inv_{len(self._inv_map)}"
   56:         return self._inv_map[key]
-  57: 
+  57:
 ```
 **Giải thích từng dòng:**
 
@@ -423,7 +433,7 @@ Liên kết nguồn: [`../mr/normalize.py`](../../mr/normalize.py)
 
 
 ```python
-  58: 
+  58:
   59: def _normalize_value(
   60:     value: Any,
   61:     flags: tuple[bool, bool, bool, bool],
@@ -438,7 +448,7 @@ Liên kết nguồn: [`../mr/normalize.py`](../../mr/normalize.py)
   70:                 continue
   71:             if use_tokens and key in _EPHEMERAL_KEYS:
   72:                 continue
-  73: 
+  73:
   74:             raw_child = value[key]
   75:             if use_ids and key in _ID_KEYS:
   76:                 if isinstance(raw_child, list):
@@ -452,7 +462,7 @@ Liên kết nguồn: [`../mr/normalize.py`](../../mr/normalize.py)
   84:                     norm_child = canon.canonical_invoice(raw_child)
   85:             else:
   86:                 norm_child = _normalize_value(raw_child, flags, canon, parent_key=key)
-  87: 
+  87:
   88:             if use_unordered and key in _UNORDERED_LIST_KEYS and isinstance(norm_child, list):
   89:                 norm_child = sorted(
   90:                     norm_child,
@@ -460,13 +470,13 @@ Liên kết nguồn: [`../mr/normalize.py`](../../mr/normalize.py)
   92:                 )
   93:             result[key] = norm_child
   94:         return result
-  95: 
+  95:
   96:     if isinstance(value, list):
   97:         return [_normalize_value(item, flags, canon, parent_key=parent_key) for item in value]
-  98: 
+  98:
   99:     return copy.deepcopy(value)
- 100: 
- 101: 
+ 100:
+ 101:
  102: def normalize_obs(obs: dict[str, Any], level: str = "N3") -> dict[str, Any]:
  103:     """Normalize an observation dictionary according to profile ``N0``..``N3`` or ``N3_no_*``."""
  104:     if level not in NORM_PROFILE_FLAGS:
@@ -474,10 +484,10 @@ Liên kết nguồn: [`../mr/normalize.py`](../../mr/normalize.py)
  106:     flags = NORM_PROFILE_FLAGS[level]
  107:     if not any(flags):
  108:         return copy.deepcopy(obs)
- 109: 
+ 109:
  110:     canon = _IdCanonicalizer()
  111:     return _normalize_value(obs, flags, canon)
- 112: 
+ 112:
 ```
 **Giải thích từng dòng:**
 
@@ -499,11 +509,11 @@ Liên kết nguồn: [`../mr/normalize.py`](../../mr/normalize.py)
 
 ##### Phần 1C — Phân loại Nguồn Nhiễu & Đối chiếu Cấu trúc Đào sâu Nút Lá `diff_normalized_obs` 
 
-[Nguồn hiện hành mr/normalize.py L113–L161](../../mr/normalize.py#L113-L161)
+[Nguồn hiện hành mr/normalize.py L113–L172](../../mr/normalize.py#L113-L172)
 
 
 ```python
- 113: 
+ 113:
  114: def classify_spurious_diff_components(diff_fields: Sequence[str]) -> set[str]:
  115:     """Map diff field names to the normalization component categories that trigger them."""
  116:     triggered: set[str] = set()
@@ -518,40 +528,51 @@ Liên kết nguồn: [`../mr/normalize.py`](../../mr/normalize.py)
  125:         elif field in _UNORDERED_LIST_KEYS:
  126:             triggered.add("unordered_lists")
  127:     return triggered
- 128: 
- 129: 
- 130: def _collect_struct_diffs(
- 131:     expected: dict[str, Any],
- 132:     actual: dict[str, Any],
- 133:     diffs: set[str],
- 134:     prefix: str = "",
- 135: ) -> None:
- 136:     """Collect differing keys, unwrapping record containers and dotting nested struct leaves."""
- 137:     all_keys = sorted(set(expected.keys()) | set(actual.keys()))
- 138:     for key in all_keys:
- 139:         label = f"{prefix}.{key}" if prefix else key
- 140:         if key not in expected or key not in actual:
- 141:             diffs.add(label)
- 142:             continue
- 143: 
- 144:         exp_val = expected[key]
- 145:         act_val = actual[key]
- 146:         if exp_val == act_val:
- 147:             continue
- 148: 
- 149:         if not prefix and key in _DRILL_KEYS and isinstance(exp_val, dict) and isinstance(act_val, dict):
- 150:             _collect_struct_diffs(exp_val, act_val, diffs, prefix="")
- 151:         elif key in _NESTED_STRUCT_KEYS and isinstance(exp_val, dict) and isinstance(act_val, dict):
- 152:             _collect_struct_diffs(exp_val, act_val, diffs, prefix=label)
- 153:         else:
- 154:             diffs.add(label)
- 155: 
- 156: 
- 157: def diff_normalized_obs(expected: dict[str, Any], actual: dict[str, Any]) -> list[str]:
- 158:     """Return sorted differing field paths, drilling into record containers and ``personal_info`` leaves."""
- 159:     diffs: set[str] = set()
- 160:     _collect_struct_diffs(expected, actual, diffs)
- 161:     return sorted(diffs)
+ 128:
+ 129:
+ 130: def json_values_equal(a: Any, b: Any) -> bool:
+ 131:     """Strict JSON equality distinguishing bool from int/float (True != 1, False != 0)."""
+ 132:     if isinstance(a, bool) != isinstance(b, bool):
+ 133:         return False
+ 134:     if isinstance(a, dict) and isinstance(b, dict):
+ 135:         return a.keys() == b.keys() and all(json_values_equal(a[k], b[k]) for k in a)
+ 136:     if isinstance(a, list) and isinstance(b, list):
+ 137:         return len(a) == len(b) and all(json_values_equal(x, y) for x, y in zip(a, b))
+ 138:     return a == b
+ 139:
+ 140:
+ 141: def _collect_struct_diffs(
+ 142:     expected: dict[str, Any],
+ 143:     actual: dict[str, Any],
+ 144:     diffs: set[str],
+ 145:     prefix: str = "",
+ 146: ) -> None:
+ 147:     """Collect differing keys, unwrapping record containers and dotting nested struct leaves."""
+ 148:     all_keys = sorted(set(expected.keys()) | set(actual.keys()))
+ 149:     for key in all_keys:
+ 150:         label = f"{prefix}.{key}" if prefix else key
+ 151:         if key not in expected or key not in actual:
+ 152:             diffs.add(label)
+ 153:             continue
+ 154:
+ 155:         exp_val = expected[key]
+ 156:         act_val = actual[key]
+ 157:         if json_values_equal(exp_val, act_val):
+ 158:             continue
+ 159:
+ 160:         if not prefix and key in _DRILL_KEYS and isinstance(exp_val, dict) and isinstance(act_val, dict):
+ 161:             _collect_struct_diffs(exp_val, act_val, diffs, prefix="")
+ 162:         elif key in _NESTED_STRUCT_KEYS and isinstance(exp_val, dict) and isinstance(act_val, dict):
+ 163:             _collect_struct_diffs(exp_val, act_val, diffs, prefix=label)
+ 164:         else:
+ 165:             diffs.add(label)
+ 166:
+ 167:
+ 168: def diff_normalized_obs(expected: dict[str, Any], actual: dict[str, Any]) -> list[str]:
+ 169:     """Return sorted differing field paths, drilling into record containers and ``personal_info`` leaves."""
+ 170:     diffs: set[str] = set()
+ 171:     _collect_struct_diffs(expected, actual, diffs)
+ 172:     return sorted(diffs)
 ```
 **Giải thích từng dòng:**
 
@@ -582,24 +603,24 @@ Liên kết nguồn: [`../mr/noise.py`](../../mr/noise.py)
 
 ```python
    1: """Deterministic environment noise injection (Z0-Z2) via FakeClock and random.Random(seed)."""
-   2: 
+   2:
    3: from __future__ import annotations
-   4: 
+   4:
    5: import copy
    6: import hashlib
    7: import random
    8: from typing import Any
-   9: 
+   9:
   10: import sut as sut_pkg
   11: from mr.relations import BackendFactory, SessionFactory
   12: from sut.base import BoundaryFlags, WorkflowSUT
   13: from sut.clock import FakeClock
   14: from sut.workflow_a import WorkflowA
   15: from sut.workflow_b import WorkflowB
-  16: 
+  16:
   17: VALID_NOISE_LEVELS: tuple[str, ...] = ("Z0", "Z1", "Z2")
-  18: 
-  19: 
+  18:
+  19:
   20: def _shuffle_non_identity(items_list: list[Any], rng: random.Random) -> list[Any]:
   21:     """Return a deterministically shuffled copy, forcing a non-identity permutation when len >= 2."""
   22:     out = copy.deepcopy(items_list)
@@ -610,8 +631,8 @@ Liên kết nguồn: [`../mr/noise.py`](../../mr/noise.py)
   27:             perm = perm[1:] + perm[:1]
   28:         return perm
   29:     return out
-  30: 
-  31: 
+  30:
+  31:
   32: def make_noisy_factories(
   33:     noise_level: str,
   34:     seed: int,
@@ -619,26 +640,26 @@ Liên kết nguồn: [`../mr/noise.py`](../../mr/noise.py)
   36:     base_session_factory: SessionFactory | None = None,
   37: ) -> tuple[BackendFactory, SessionFactory]:
   38:     """Build deterministic (backend_factory, session_factory) wrappers for noise Z0, Z1, or Z2.
-  39: 
+  39:
   40:     When ``base_backend_factory`` and ``base_session_factory`` are supplied (e.g., for
   41:     mutant fault-masking evaluation), wraps arbitrary subclassed SUT instances via a
   42:     delegating proxy while leaving golden noise behavior bit-for-bit identical when omitted.
   43:     """
   44:     if noise_level not in VALID_NOISE_LEVELS:
   45:         raise ValueError(f"Unsupported noise_level={noise_level!r}; expected one of {VALID_NOISE_LEVELS}")
-  46: 
+  46:
   47:     if base_backend_factory is not None or base_session_factory is not None:
   48:         base_bf = base_backend_factory if base_backend_factory is not None else sut_pkg.create_backend
   49:         base_sf = base_session_factory if base_session_factory is not None else sut_pkg.create_session
   50:         if noise_level == "Z0":
   51:             return base_bf, base_sf
   52:         return _make_proxy_noisy_factories(noise_level, seed, base_bf, base_sf)
-  53: 
+  53:
   54:     if noise_level == "Z0":
   55:         return sut_pkg.create_backend, sut_pkg.create_session
-  56: 
+  56:
   57:     rng = random.Random(seed)
-  58: 
+  58:
 ```
 
 Khi truyền factory mutant, bộ nhiễu dùng proxy ủy quyền để giữ hành vi mutant. Golden không truyền factory dùng các subclass nhiễu. Z0 giữ factory gốc. Z1/Z2 dùng RNG có seed. Việc gọi thêm observe trước retry có thể tiêu thụ thêm lượt RNG, vì vậy một số ablation đổi giá trị dù seed không đổi. Phải lấy số liệu từ CSV hiện hành.
@@ -651,7 +672,7 @@ Khi truyền factory mutant, bộ nhiễu dùng proxy ủy quyền để giữ h
 ```python
   59:     class _NoisyWorkflowA(WorkflowA):
   60:         """Non-invasive WorkflowA wrapper injecting clock skew, ID/token drift, and write-order jitter."""
-  61: 
+  61:
   62:         def __init__(self, *args: Any, **kwargs: Any) -> None:
   63:             super().__init__(*args, **kwargs)
   64:             self._ui_ts = "2026-12-07T00:00:00Z"
@@ -664,12 +685,12 @@ Khi truyền factory mutant, bộ nhiễu dùng proxy ủy quyền để giữ h
   71:                 self._inject_token_salt()
   72:                 self._ui_tok = self.session_token
   73:                 self._ui_nonce = self.nonce
-  74: 
+  74:
   75:         def _inject_token_salt(self) -> None:
   76:             salt = f"{rng.getrandbits(64):016x}"
   77:             self.session_token = hashlib.sha256(f"z:{salt}:{self.session_token}".encode("utf-8")).hexdigest()[:24]
   78:             self.nonce = hashlib.sha256(f"n:{salt}:{self.nonce}".encode("utf-8")).hexdigest()[:16]
-  79: 
+  79:
   80:         def run_step(self, step_idx: int, payload: dict[str, Any], op_id: str | None = None) -> dict[str, Any]:
   81:             if noise_level == "Z2":
   82:                 self.clock.apply_skew(rng.uniform(-300.0, 300.0))
@@ -683,7 +704,7 @@ Khi truyền factory mutant, bộ nhiễu dùng proxy ủy quyền để giữ h
   90:                 self._ui_tok = self.session_token
   91:                 self._ui_nonce = self.nonce
   92:             return res
-  93: 
+  93:
   94:         def restore(self, snapshot: dict[str, Any], user_id: str, device_id: str) -> bool:
   95:             ok = super().restore(snapshot, user_id, device_id)
   96:             if ok:
@@ -706,7 +727,7 @@ Khi truyền factory mutant, bộ nhiễu dùng proxy ủy quyền để giữ h
  113:                         self._ui_tok = self.session_token
  114:                         self._ui_nonce = self.nonce
  115:             return ok
- 116: 
+ 116:
  117:         def observe(self) -> dict[str, Any]:
  118:             obs = super().observe()
  119:             if noise_level == "Z2" or (noise_level == "Z1" and rng.random() < 0.25):
@@ -717,7 +738,7 @@ Khi truyền factory mutant, bộ nhiễu dùng proxy ủy quyền để giữ h
  124:                         rng,
  125:                     )
  126:             return obs
- 127: 
+ 127:
  128:         def observe_surface_ui(self) -> dict[str, Any]:
  129:             ui = super().observe_surface_ui()
  130:             ui["updated_at"] = self._ui_ts
@@ -727,7 +748,7 @@ Khi truyền factory mutant, bộ nhiễu dùng proxy ủy quyền để giữ h
  134:             if noise_level == "Z2" or (noise_level == "Z1" and rng.random() < 0.15):
  135:                 ui["dependents"] = _shuffle_non_identity(ui["dependents"], rng)
  136:             return ui
- 137: 
+ 137:
 ```
 **Giải thích từng dòng:**
 
@@ -754,7 +775,7 @@ SUT được bọc bằng subclass hoặc proxy khi cấy lỗi và nhiễu. B�
 ```python
  138:     class _NoisyWorkflowB(WorkflowB):
  139:         """Non-invasive WorkflowB wrapper injecting clock skew, ID/invoice/token drift, and write-order jitter."""
- 140: 
+ 140:
  141:         def __init__(self, *args: Any, **kwargs: Any) -> None:
  142:             super().__init__(*args, **kwargs)
  143:             self._ui_ts = "2026-12-07T00:00:00Z"
@@ -769,12 +790,12 @@ SUT được bọc bằng subclass hoặc proxy khi cấy lỗi và nhiễu. B�
  152:                 self._inject_token_salt()
  153:                 self._ui_tok = self.session_token
  154:                 self._ui_nonce = self.nonce
- 155: 
+ 155:
  156:         def _inject_token_salt(self) -> None:
  157:             salt = f"{rng.getrandbits(64):016x}"
  158:             self.session_token = hashlib.sha256(f"z:{salt}:{self.session_token}".encode("utf-8")).hexdigest()[:24]
  159:             self.nonce = hashlib.sha256(f"n:{salt}:{self.nonce}".encode("utf-8")).hexdigest()[:16]
- 160: 
+ 160:
  161:         def run_step(self, step_idx: int, payload: dict[str, Any], op_id: str | None = None) -> dict[str, Any]:
  162:             if noise_level == "Z2":
  163:                 self.clock.apply_skew(rng.uniform(-300.0, 300.0))
@@ -788,7 +809,7 @@ SUT được bọc bằng subclass hoặc proxy khi cấy lỗi và nhiễu. B�
  171:                 self._ui_tok = self.session_token
  172:                 self._ui_nonce = self.nonce
  173:             return res
- 174: 
+ 174:
  175:         def restore(self, snapshot: dict[str, Any], user_id: str, device_id: str) -> bool:
  176:             ok = super().restore(snapshot, user_id, device_id)
  177:             if ok:
@@ -813,7 +834,7 @@ SUT được bọc bằng subclass hoặc proxy khi cấy lỗi và nhiễu. B�
  196:                         self._ui_tok = self.session_token
  197:                         self._ui_nonce = self.nonce
  198:             return ok
- 199: 
+ 199:
  200:         def observe(self) -> dict[str, Any]:
  201:             obs = super().observe()
  202:             if noise_level == "Z2" or (noise_level == "Z1" and rng.random() < 0.25):
@@ -824,7 +845,7 @@ SUT được bọc bằng subclass hoặc proxy khi cấy lỗi và nhiễu. B�
  207:                         rng,
  208:                     )
  209:             return obs
- 210: 
+ 210:
  211:         def observe_surface_ui(self) -> dict[str, Any]:
  212:             ui = super().observe_surface_ui()
  213:             ui["updated_at"] = self._ui_ts
@@ -835,7 +856,7 @@ SUT được bọc bằng subclass hoặc proxy khi cấy lỗi và nhiễu. B�
  218:             if noise_level == "Z2" or (noise_level == "Z1" and rng.random() < 0.15):
  219:                 ui["items"] = _shuffle_non_identity(ui["items"], rng)
  220:             return ui
- 221: 
+ 221:
 ```
 **Giải thích từng dòng:**
 
@@ -865,7 +886,7 @@ SUT được bọc bằng subclass hoặc proxy khi cấy lỗi và nhiễu. B�
  229:                 backend._order_seq += off
  230:                 backend._entry_seq += off
  231:         return backend
- 232: 
+ 232:
  233:     def session_factory(
  234:         workflow_id: str,
  235:         backend: Any,
@@ -891,10 +912,10 @@ SUT được bọc bằng subclass hoặc proxy khi cấy lỗi và nhiễu. B�
  255:                 session_seq=session_seq,
  256:             )
  257:         return sut_pkg.create_session(workflow_id, backend, clock, user_id, device_id, session_seq)
- 258: 
+ 258:
  259:     return backend_factory, session_factory
- 260: 
- 261: 
+ 260:
+ 261:
  262: def _make_proxy_noisy_factories(
  263:     noise_level: str,
  264:     seed: int,
@@ -903,10 +924,10 @@ SUT được bọc bằng subclass hoặc proxy khi cấy lỗi và nhiễu. B�
  267: ) -> tuple[BackendFactory, SessionFactory]:
  268:     """Wrap arbitrary mutant/SUT factories with deterministic Z1/Z2 noise via a proxy."""
  269:     rng = random.Random(seed)
- 270: 
+ 270:
  271:     class _NoisySessionProxy(WorkflowSUT):
  272:         """Delegating proxy applying Z1/Z2 clock skew, token salt, UI drift, and list shuffles."""
- 273: 
+ 273:
  274:         def __init__(self, inner: WorkflowSUT, wf_id: str, clock: FakeClock) -> None:
  275:             self._inner = inner
  276:             self.workflow_id = wf_id
@@ -928,7 +949,7 @@ SUT được bọc bằng subclass hoặc proxy khi cấy lỗi và nhiễu. B�
  292:                 self._inject_token_salt()
  293:                 self._ui_tok = str(getattr(self._inner, "session_token", ""))
  294:                 self._ui_nonce = str(getattr(self._inner, "nonce", ""))
- 295: 
+ 295:
  296:         def _inject_token_salt(self) -> None:
  297:             salt = f"{rng.getrandbits(64):016x}"
  298:             cur_tok = str(getattr(self._inner, "session_token", ""))
@@ -943,7 +964,7 @@ SUT được bọc bằng subclass hoặc proxy khi cấy lỗi và nhiễu. B�
  307:                 "nonce",
  308:                 hashlib.sha256(f"n:{salt}:{cur_nonce}".encode("utf-8")).hexdigest()[:16],
  309:             )
- 310: 
+ 310:
  311:         def run_step(self, step_idx: int, payload: dict[str, Any], op_id: str | None = None) -> dict[str, Any]:
  312:             if noise_level == "Z2":
  313:                 self._clock.apply_skew(rng.uniform(-300.0, 300.0))
@@ -957,25 +978,25 @@ SUT được bọc bằng subclass hoặc proxy khi cấy lỗi và nhiễu. B�
  321:                 self._ui_tok = str(getattr(self._inner, "session_token", ""))
  322:                 self._ui_nonce = str(getattr(self._inner, "nonce", ""))
  323:             return res
- 324: 
+ 324:
  325:         def get_next_step(self) -> int | None:
  326:             return self._inner.get_next_step()
- 327: 
+ 327:
  328:         def finalize_resumed_session(self) -> None:
  329:             self._inner.finalize_resumed_session()
- 330: 
+ 330:
  331:         def replay_effect(self, op_id: str | None = None) -> dict[str, Any]:
  332:             return self._inner.replay_effect(op_id=op_id)
- 333: 
+ 333:
  334:         def save(self, cut_k: int, flags: BoundaryFlags = (True, True, True, True)) -> dict[str, Any]:
  335:             return self._inner.save(cut_k, flags)
- 336: 
+ 336:
  337:         def save_all(self) -> dict[str, Any]:
  338:             return self._inner.save_all()
- 339: 
+ 339:
  340:         def save_all_structural(self) -> dict[str, Any]:
  341:             return self._inner.save_all_structural()
- 342: 
+ 342:
  343:         def restore(self, snapshot: dict[str, Any], user_id: str, device_id: str) -> bool:
  344:             ok = self._inner.restore(snapshot, user_id, device_id)
  345:             if ok:
@@ -1010,7 +1031,7 @@ SUT được bọc bằng subclass hoặc proxy khi cấy lỗi và nhiễu. B�
  374:                         self._ui_tok = str(getattr(self._inner, "session_token", ""))
  375:                         self._ui_nonce = str(getattr(self._inner, "nonce", ""))
  376:             return ok
- 377: 
+ 377:
  378:         def observe(self) -> dict[str, Any]:
  379:             obs = self._inner.observe()
  380:             if noise_level == "Z2" or (noise_level == "Z1" and rng.random() < 0.25):
@@ -1027,7 +1048,7 @@ SUT được bọc bằng subclass hoặc proxy khi cấy lỗi và nhiễu. B�
  391:                         rng,
  392:                     )
  393:             return obs
- 394: 
+ 394:
  395:         def observe_surface_ui(self) -> dict[str, Any]:
  396:             ui = self._inner.observe_surface_ui()
  397:             ui["updated_at"] = self._ui_ts
@@ -1044,10 +1065,10 @@ SUT được bọc bằng subclass hoặc proxy khi cấy lỗi và nhiễu. B�
  408:                 elif self.workflow_id == "B" and isinstance(ui.get("items"), list):
  409:                     ui["items"] = _shuffle_non_identity(ui["items"], rng)
  410:             return ui
- 411: 
+ 411:
  412:         def __getattr__(self, name: str) -> Any:
  413:             return getattr(self._inner, name)
- 414: 
+ 414:
  415:     def backend_factory(workflow_id: str, input_data: dict[str, Any], clock: FakeClock) -> Any:
  416:         backend = base_bf(workflow_id, input_data, clock)
  417:         if noise_level == "Z2" or (noise_level == "Z1" and rng.random() < 0.35):
@@ -1060,7 +1081,7 @@ SUT được bọc bằng subclass hoặc proxy khi cấy lỗi và nhiễu. B�
  424:                 if hasattr(backend, "_entry_seq"):
  425:                     backend._entry_seq += off
  426:         return backend
- 427: 
+ 427:
  428:     def session_factory(
  429:         workflow_id: str,
  430:         backend: Any,
@@ -1071,7 +1092,7 @@ SUT được bọc bằng subclass hoặc proxy khi cấy lỗi và nhiễu. B�
  435:     ) -> Any:
  436:         inner = base_sf(workflow_id, backend, clock, user_id, device_id, session_seq)
  437:         return _NoisySessionProxy(inner, workflow_id, clock)
- 438: 
+ 438:
  439:     return backend_factory, session_factory
 ```
 #### File 3: `mr/__init__.py` (36 dòng)
@@ -1083,7 +1104,7 @@ Liên kết nguồn: [`../mr/__init__.py`](../../mr/__init__.py)
 
 ```python
    1: """Metamorphic relations (MR1-MR5), idempotence checker, normalization, and noise injection."""
-   2: 
+   2:
    3: from mr.noise import VALID_NOISE_LEVELS, make_noisy_factories
    4: from mr.normalize import (
    5:     VALID_NORM_LEVELS,
@@ -1101,7 +1122,7 @@ Liên kết nguồn: [`../mr/__init__.py`](../../mr/__init__.py)
   17:     check_mr5,
   18:     run_continuous,
   19: )
-  20: 
+  20:
   21: __all__ = [
   22:     "CheckResult",
   23:     "VALID_NOISE_LEVELS",
@@ -1157,23 +1178,23 @@ Liên kết nguồn: [`../exp/plots.py`](../../exp/plots.py) *(Ở đầu tệp 
  210:         out_png = out_pdf.with_suffix(".png")
  211:     out_pdf.parent.mkdir(parents=True, exist_ok=True)
  212:     out_png.parent.mkdir(parents=True, exist_ok=True)
- 213: 
+ 213:
  214:     norm_levels = ("N0", "N1", "N2", "N3")
  215:     noise_styles: tuple[tuple[str, str, str, str | None, float], ...] = (
  216:         ("Z0", "Z0 (No Noise)", "#4c78a8", None, -0.25),
  217:         ("Z1", "Z1 (Moderate Noise)", "#f58518", "//", 0.0),
  218:         ("Z2", "Z2 (Strong Noise)", "#e45756", "..", 0.25),
  219:     )
- 220: 
+ 220:
  221:     lookup: dict[tuple[str, str, str], dict[str, Any]] = {
  222:         (str(r["oracle"]), str(r["noise_level"]), str(r["norm_level"])): r
  223:         for r in cell_rows
  224:     }
- 225: 
+ 225:
  226:     fig, axes = plt.subplots(1, 2, figsize=(10.6, 4.5), sharey=True)
  227:     x = np.arange(len(norm_levels), dtype=float)
  228:     width = 0.25
- 229: 
+ 229:
  230:     for ax, (oracle, panel_title) in zip(
  231:         axes,
  232:         (("MR", "MR Suite (MR1-MR5)"), ("B2", "B2 (DLD-Style Surface UI)")),
@@ -1190,7 +1211,7 @@ Liên kết nguồn: [`../exp/plots.py`](../../exp/plots.py) *(Ở đầu tệp 
  243:                 rates.append(rate)
  244:                 err_low.append(max(0.0, rate - ci_lo))
  245:                 err_high.append(max(0.0, ci_hi - rate))
- 246: 
+ 246:
  247:             bars = ax.bar(
  248:                 x + offset,
  249:                 rates,
@@ -1215,7 +1236,7 @@ Liên kết nguồn: [`../exp/plots.py`](../../exp/plots.py) *(Ở đầu tệp 
  268:                         fontsize=6.5,
  269:                         rotation=90,
  270:                     )
- 271: 
+ 271:
 ```
 **Giải thích từng dòng:**
 
@@ -1254,7 +1275,7 @@ Liên kết nguồn: [`../exp/plots.py`](../../exp/plots.py) *(Ở đầu tệp 
  285:         ax.set_axisbelow(True)
  286:         ax.spines["top"].set_visible(False)
  287:         ax.spines["right"].set_visible(False)
- 288: 
+ 288:
  289:     axes[0].set_ylabel("False-Alarm Rate (Golden Workflows A & B)", fontsize=9.5)
  290:     handles, labels = axes[0].get_legend_handles_labels()
  291:     fig.legend(handles, labels, loc="upper center", bbox_to_anchor=(0.5, 0.96), ncol=4, fontsize=8.5, frameon=True)
@@ -1264,8 +1285,8 @@ Liên kết nguồn: [`../exp/plots.py`](../../exp/plots.py) *(Ở đầu tệp 
  295:     fig.savefig(out_png, format="png", dpi=300)
  296:     plt.close(fig)
  297:     return out_pdf, out_png
- 298: 
- 299: 
+ 298:
+ 299:
  300: def plot_e4_component_ablation(
  301:     ablation_rows: list[dict[str, Any]],
  302:     dld_reference: float,
@@ -1277,7 +1298,7 @@ Liên kết nguồn: [`../exp/plots.py`](../../exp/plots.py) *(Ở đầu tệp 
  308:         out_png = out_pdf.with_suffix(".png")
  309:     out_pdf.parent.mkdir(parents=True, exist_ok=True)
  310:     out_png.parent.mkdir(parents=True, exist_ok=True)
- 311: 
+ 311:
  312:     profiles: tuple[tuple[str, str], ...] = (
  313:         ("N3_no_timestamps", "-Timestamps"),
  314:         ("N3_no_ids", "-IDs/Inv."),
@@ -1290,16 +1311,16 @@ Liên kết nguồn: [`../exp/plots.py`](../../exp/plots.py) *(Ở đầu tệp 
  321:         ("Z1", "Z1 (Moderate Noise)", "#f58518", "//", 0.0),
  322:         ("Z2", "Z2 (Strong Noise)", "#e45756", "..", 0.25),
  323:     )
- 324: 
+ 324:
  325:     lookup: dict[tuple[str, str, str], dict[str, Any]] = {
  326:         (str(r["oracle"]), str(r["noise_level"]), str(r["norm_profile"])): r
  327:         for r in ablation_rows
  328:     }
- 329: 
+ 329:
  330:     fig, axes = plt.subplots(1, 2, figsize=(11.2, 4.6), sharey=True)
  331:     x = np.arange(len(profiles), dtype=float)
  332:     width = 0.25
- 333: 
+ 333:
  334:     for ax, (oracle, panel_title) in zip(
  335:         axes,
  336:         (("MR", "MR Suite (MR1-MR5)"), ("B2", "B2 (DLD-Style Surface UI)")),
@@ -1318,7 +1339,7 @@ Liên kết nguồn: [`../exp/plots.py`](../../exp/plots.py) *(Ở đầu tệp 
  349:                 ci_highs.append(ci_hi)
  350:                 err_low.append(max(0.0, rate - ci_lo))
  351:                 err_high.append(max(0.0, ci_hi - rate))
- 352: 
+ 352:
 ```
 **Giải thích từng dòng:**
 
@@ -1362,7 +1383,7 @@ Liên kết nguồn: [`../exp/plots.py`](../../exp/plots.py) *(Ở đầu tệp 
  374:                         fontsize=6.5,
  375:                         rotation=90,
  376:                     )
- 377: 
+ 377:
  378:         ax.axhline(
  379:             dld_reference,
  380:             color="#222222",
@@ -1379,7 +1400,7 @@ Liên kết nguồn: [`../exp/plots.py`](../../exp/plots.py) *(Ở đầu tệp 
  391:         ax.set_axisbelow(True)
  392:         ax.spines["top"].set_visible(False)
  393:         ax.spines["right"].set_visible(False)
- 394: 
+ 394:
  395:     axes[0].set_ylabel("False-Alarm Rate (Golden Workflows A & B)", fontsize=9.5)
  396:     handles, labels = axes[0].get_legend_handles_labels()
  397:     fig.legend(handles, labels, loc="upper center", bbox_to_anchor=(0.5, 0.96), ncol=4, fontsize=8.5, frameon=True)
@@ -1406,7 +1427,7 @@ Liên kết nguồn: [`../exp/plots.py`](../../exp/plots.py) *(Ở đầu tệp 
 
 ### 5.3. Tầng 3 (Đỉnh) — Nhạc trưởng Thực nghiệm E4 (`exp/e4.py`)
 
-#### File 5: `exp/e4.py` (950 dòng)
+#### File 5: `exp/e4.py` (976 dòng)
 
 Liên kết nguồn: [`../exp/e4.py`](../../exp/e4.py) *(Đến thời điểm này, toàn bộ các thành phần tầng dưới mà `exp/e4.py` gọi tới — gồm `VALID_NOISE_LEVELS`, `make_noisy_factories` ở `mr/noise.py`, `VALID_NORM_LEVELS`, `VALID_NORM_PROFILES`, `classify_spurious_diff_components` ở `mr/normalize.py`, và `plot_e4_false_alarms`, `plot_e4_component_ablation` ở `exp/plots.py` — đều đã được giải phẫu trọn vẹn ở Tầng 1 và Tầng 2.)*
 
@@ -1417,19 +1438,19 @@ Liên kết nguồn: [`../exp/e4.py`](../../exp/e4.py) *(Đến thời điểm n
 
 ```python
    1: """Experiment E4 (RQ4): False-alarm rate, flakiness, and N0-N3 safety check under noise Z0-Z2."""
-   2: 
+   2:
    3: from __future__ import annotations
-   4: 
+   4:
    5: import argparse
    6: import csv
    7: import math
    8: from pathlib import Path
    9: import time
   10: from typing import Any
-  11: 
+  11:
   12: from scipy import stats as scipy_stats
   13: import yaml
-  14: 
+  14:
   15: from base.baselines import check_b2_dld_style, execute_mr_schedule
   16: from exp.plots import plot_e4_component_ablation, plot_e4_false_alarms
   17: from exp.schema import RunRecord, rewrite_runs_csv_for_exp
@@ -1450,9 +1471,9 @@ Liên kết nguồn: [`../exp/e4.py`](../../exp/e4.py) *(Đến thời điểm n
   32:     classify_spurious_diff_components,
   33: )
   34: from mut.filter import screen_all_mutants
-  35: 
+  35:
   36: ORACLES: tuple[str, ...] = ("MR", "B2")
-  37: 
+  37:
   38: E4_TABLE_COLUMNS: tuple[str, ...] = (
   39:     "oracle",
   40:     "noise_level",
@@ -1475,7 +1496,7 @@ Liên kết nguồn: [`../exp/e4.py`](../../exp/e4.py) *(Đến thời điểm n
   57:     "flaky_env_resample_flips",
   58:     "flaky_env_resample_rate",
   59: )
-  60: 
+  60:
   61: E4_STATS_COLUMNS: tuple[str, ...] = (
   62:     "family",
   63:     "comparison",
@@ -1499,7 +1520,7 @@ Liên kết nguồn: [`../exp/e4.py`](../../exp/e4.py) *(Đến thời điểm n
   81:     "p_value_holm",
   82:     "significant_005",
   83: )
-  84: 
+  84:
   85: E4_SAFETY_COLUMNS: tuple[str, ...] = (
   86:     "mutant_id",
   87:     "operator_id",
@@ -1523,7 +1544,7 @@ Liên kết nguồn: [`../exp/e4.py`](../../exp/e4.py) *(Đến thời điểm n
  105:     "independent_noise_seed",
  106:     "masked_by_n3",
  107: )
- 108: 
+ 108:
  109: E4_MASKING_SUMMARY_COLUMNS: tuple[str, ...] = (
  110:     "noise_level",
  111:     "n_mutants",
@@ -1537,7 +1558,7 @@ Liên kết nguồn: [`../exp/e4.py`](../../exp/e4.py) *(Đến thời điểm n
  119:     "golden_mr_n3_fa_ci_low",
  120:     "golden_mr_n3_fa_ci_high",
  121: )
- 122: 
+ 122:
 ```
 
 Safety check dùng đủ 34 mutant ở Z0, Z1 và Z2, tạo 102 tổ hợp và 204 dòng N0/N3. Không còn lấy `valid_mutants[::2]`. Tại lịch N3 phát hiện lỗi, chạy golden cùng lịch/seed và phát lại bằng hợp đồng độc lập từ `mut/independent_oracle.py`. Chỉ ghi nhận lỗi thật khi có trường sai lệch chung với oracle độc lập và golden không báo động giả. `masked_by_n3 = 1 - genuine_detected`, không suy từ riêng phán quyết N0. Bảng lưu `independent_contract`, `independent_diff_fields`, `independent_clock_seed`, `independent_noise_seed`. Log chọn `n0_sched` hoặc `kill_sched` đúng theo cấp N. Tổng E4 là 9.804 dòng.
@@ -1576,7 +1597,7 @@ Safety check dùng đủ 34 mutant ở Z0, Z1 và Z2, tạo 102 tổ hợp và 2
  148:     "flaky_env_resample_flips",
  149:     "flaky_env_resample_rate",
  150: )
- 151: 
+ 151:
  152: _PROFILE_METADATA: dict[str, tuple[str, str]] = {
  153:     "N0": ("cumulative", "none"),
  154:     "N1": ("cumulative", "timestamps"),
@@ -1587,8 +1608,8 @@ Safety check dùng đủ 34 mutant ở Z0, Z1 và Z2, tạo 102 tổ hợp và 2
  159:     "N3_no_tokens": ("leave_one_out", "tokens_nonces"),
  160:     "N3_no_unordered": ("leave_one_out", "unordered_lists"),
  161: }
- 162: 
- 163: 
+ 162:
+ 163:
  164: def _load_config(config_path: Path) -> dict[str, Any]:
  165:     if not config_path.exists():
  166:         raise FileNotFoundError(f"Config file not found: {config_path}")
@@ -1597,16 +1618,16 @@ Safety check dùng đủ 34 mutant ở Z0, Z1 và Z2, tạo 102 tổ hợp và 2
  169:     if not isinstance(data, dict):
  170:         raise ValueError(f"Invalid YAML structure in {config_path}")
  171:     return data
- 172: 
- 173: 
+ 172:
+ 173:
  174: def _write_csv(path: Path, columns: tuple[str, ...], rows: list[list[Any]]) -> None:
  175:     path.parent.mkdir(parents=True, exist_ok=True)
  176:     with path.open("w", newline="", encoding="utf-8") as handle:
  177:         writer = csv.writer(handle)
  178:         writer.writerow(columns)
  179:         writer.writerows(rows)
- 180: 
- 181: 
+ 180:
+ 181:
  182: def _one_proportion_less_z_test(k: int, n: int, p0: float) -> tuple[float, float]:
  183:     """One-sample score z-test testing H1: p < p0."""
  184:     if n <= 0 or not (0.0 < p0 < 1.0):
@@ -1616,7 +1637,7 @@ Safety check dùng đủ 34 mutant ở Z0, Z1 và Z2, tạo 102 tổ hợp và 2
  188:     z = (p_hat - p0) / se
  189:     p_val = float(scipy_stats.norm.cdf(z))
  190:     return (float(z), min(1.0, max(0.0, p_val)))
- 191: 
+ 191:
 ```
 **Giải thích từng dòng:**
 
@@ -1639,7 +1660,7 @@ Safety check dùng đủ 34 mutant ở Z0, Z1 và Z2, tạo 102 tổ hợp và 2
 
 
 ```python
- 192: 
+ 192:
  193: def _run_golden_schedule(
  194:     oracle: str,
  195:     sched: InterruptionSchedule,
@@ -1665,8 +1686,8 @@ Safety check dùng đủ 34 mutant ở Z0, Z1 và Z2, tạo 102 tổ hợp và 2
  215:         raise ValueError(f"Unsupported E4 oracle: {oracle!r}")
  216:     elapsed_ms = (time.perf_counter() - t0) * 1000.0
  217:     return res.killed, res.mr_violated, res.diff_fields, elapsed_ms
- 218: 
- 219: 
+ 218:
+ 219:
  220: def _evaluate_norm_cell(
  221:     oracle: str,
  222:     noise_level: str,
@@ -1690,7 +1711,7 @@ Safety check dùng đủ 34 mutant ở Z0, Z1 và Z2, tạo 102 tổ hợp và 2
  240:     }
  241:     records: list[RunRecord] = []
  242:     alarm_vec: list[int] = []
- 243: 
+ 243:
  244:     for wf_idx, wf in enumerate(("A", "B")):
  245:         wf_offset = wf_idx * 1000
  246:         for idx, sched in enumerate(schedules_by_wf[wf]):
@@ -1707,7 +1728,7 @@ Safety check dùng đủ 34 mutant ở Z0, Z1 và Z2, tạo 102 tổ hợp và 2
  257:             spurious_field_counts.append(len(diffs))
  258:             for comp in classify_spurious_diff_components(diffs):
  259:                 comp_counts[comp] += 1
- 260: 
+ 260:
  261:             k_same, _, _, _ = _run_golden_schedule(
  262:                 oracle=oracle,
  263:                 sched=sched,
@@ -1717,7 +1738,7 @@ Safety check dùng đủ 34 mutant ở Z0, Z1 và Z2, tạo 102 tổ hợp và 2
  267:             )
  268:             if k_same != k1:
  269:                 same_seed_flips += 1
- 270: 
+ 270:
  271:             k_env, _, _, _ = _run_golden_schedule(
  272:                 oracle=oracle,
  273:                 sched=sched,
@@ -1727,10 +1748,10 @@ Safety check dùng đủ 34 mutant ở Z0, Z1 và Z2, tạo 102 tổ hợp và 2
  277:             )
  278:             if k_env != k1:
  279:                 env_resample_flips += 1
- 280: 
+ 280:
 ```
 
-Mỗi ô dùng 200 lịch A và 200 lịch B. `alarm_vec` giữ phán quyết từng lịch để ghép cặp các cấu hình N. Chạy lại cùng seed kiểm tra tính tất định, đổi seed nhiễu kiểm tra độ nhạy môi trường. Tỷ lệ báo động giả và CI Wilson có mẫu số 400. E4 gồm 24 ô chính và 48 ô ablation, không nhân đôi chúng thành số quan sát độc lập của một ô.
+Mỗi ô dùng 200 lịch A và 200 lịch B. `alarm_vec` giữ phán quyết từng lịch để ghép cặp các cấu hình N. Chạy lại cùng seed kiểm tra tính tất định, đổi seed nhiễu kiểm tra độ nhạy môi trường. Tỷ lệ báo động giả và CI Wilson có mẫu số 400. E4 gồm 24 ô chính và 48 ô trong bảng thành phần (24 cumulative và 24 leave-one-out), không nhân đôi chúng thành số quan sát độc lập của một ô.
 
 ##### Phần 5D — Đóng gói `RunRecord`, Tổng hợp Thống kê Wilson 95% CI & Hai Chốt chặn Bất biến Ô 
 
@@ -1760,7 +1781,7 @@ Mỗi ô dùng 200 lịch A và 200 lịch B. `alarm_vec` giữ phán quyết t�
  300:                         noise_level=noise_level,
  301:                     )
  302:                 )
- 303: 
+ 303:
  304:     n_total = n_per_wf * 2
  305:     fa_total = fa_by_wf["A"] + fa_by_wf["B"]
  306:     fa_rate = fa_total / float(n_total)
@@ -1769,7 +1790,7 @@ Mỗi ô dùng 200 lịch A và 200 lịch B. `alarm_vec` giữ phán quyết t�
  309:     mean_spurious = round(sum(spurious_field_counts) / float(n_total), 3)
  310:     same_rate = round(same_seed_flips / float(n_total), 4)
  311:     env_rate = round(env_resample_flips / float(n_total), 4)
- 312: 
+ 312:
  313:     cell_row = {
  314:         "oracle": oracle,
  315:         "noise_level": noise_level,
@@ -1821,7 +1842,7 @@ Mỗi ô dùng 200 lịch A và 200 lịch B. `alarm_vec` giữ phán quyết t�
  361:         "flaky_env_resample_flips": env_resample_flips,
  362:         "flaky_env_resample_rate": env_rate,
  363:     }
- 364: 
+ 364:
  365:     if same_seed_flips != 0:
  366:         raise AssertionError(
  367:             f"Non-deterministic same-seed flakiness in E4 cell ({oracle}, {noise_level}, {norm_profile})"
@@ -1830,20 +1851,20 @@ Mỗi ô dùng 200 lịch A và 200 lịch B. `alarm_vec` giữ phán quyết t�
  370:         raise AssertionError(
  371:             f"Expected 0 false alarms under N3 for ({oracle}, {noise_level}), got {fa_total}"
  372:         )
- 373: 
+ 373:
  374:     return cell_row, ablation_row, records, alarm_vec
- 375: 
+ 375:
 ```
 
-Mỗi ô dùng 200 lịch A và 200 lịch B. `alarm_vec` giữ phán quyết từng lịch để ghép cặp các cấu hình N. Chạy lại cùng seed kiểm tra tính tất định, đổi seed nhiễu kiểm tra độ nhạy môi trường. Tỷ lệ báo động giả và CI Wilson có mẫu số 400. E4 gồm 24 ô chính và 48 ô ablation, không nhân đôi chúng thành số quan sát độc lập của một ô.
+Mỗi ô dùng 200 lịch A và 200 lịch B. `alarm_vec` giữ phán quyết từng lịch để ghép cặp các cấu hình N. Chạy lại cùng seed kiểm tra tính tất định, đổi seed nhiễu kiểm tra độ nhạy môi trường. Tỷ lệ báo động giả và CI Wilson có mẫu số 400. E4 gồm 24 ô chính và 48 ô trong bảng thành phần (24 cumulative và 24 leave-one-out), không nhân đôi chúng thành số quan sát độc lập của một ô.
 
 ##### Phần 5E — Kiểm định Họ Hai Tỷ lệ Gộp `_run_paired_mcnemar_family` & Khởi tạo Lịch Cách ly Seed trong `run_e4` 
 
-[Nguồn hiện hành exp/e4.py L376–L485](../../exp/e4.py#L376-L485)
+[Nguồn hiện hành exp/e4.py L376–L489](../../exp/e4.py#L376-L489)
 
 
 ```python
- 376: 
+ 376:
  377: def _run_paired_mcnemar_family(
  378:     family: str,
  379:     pairs: list[tuple[str, str, str, str, dict[str, Any], dict[str, Any], list[int], list[int]]],
@@ -1883,76 +1904,80 @@ Mỗi ô dùng 200 lịch A và 200 lịch B. `alarm_vec` giữ phán quyết t�
  413:                 "mcnemar_b": mc_b,
  414:                 "mcnemar_c": mc_c,
  415:                 "z_stat": round(z_stat, 4),
- 416:                 "p_value": round(mc_p, 8),
+ 416:                 "p_value": _format_p(mc_p),
  417:             }
  418:         )
  419:     for entry, p_adj in zip(entries, holm_step_down(pvals)):
- 420:         entry["p_value_holm"] = round(p_adj, 8)
+ 420:         entry["p_value_holm"] = _format_p(p_adj)
  421:         entry["significant_005"] = int(p_adj < 0.05)
  422:     return entries
- 423: 
- 424: 
- 425: def _evaluate_mutant_noisy_schedules(
- 426:     spec: Any,
- 427:     schedules: list[InterruptionSchedule],
- 428:     noise_level: str,
- 429:     norm_level: str,
- 430:     base_noise_seed: int,
- 431: ) -> tuple[int, int, str, list[str], InterruptionSchedule | None, int, float]:
- 432:     """Run mutant across ``schedules`` under deterministic per-schedule noise until first kill."""
- 433:     mut_bf, mut_sf = spec.make_factories()
- 434:     t0 = time.perf_counter()
- 435:     for run_idx, sched in enumerate(schedules, start=1):
- 436:         noise_seed = base_noise_seed + (run_idx - 1) * 17
- 437:         bf, sf = make_noisy_factories(
- 438:             noise_level,
- 439:             noise_seed,
- 440:             base_backend_factory=mut_bf,
- 441:             base_session_factory=mut_sf,
- 442:         )
- 443:         res = execute_mr_schedule(sched, backend_factory=bf, session_factory=sf, norm_level=norm_level)
- 444:         if res.killed:
- 445:             elapsed_ms = (time.perf_counter() - t0) * 1000.0
- 446:             return 1, run_idx, res.mr_violated, res.diff_fields, sched, noise_seed, elapsed_ms
- 447:     elapsed_ms = (time.perf_counter() - t0) * 1000.0
- 448:     return 0, 0, "", [], None, 0, elapsed_ms
- 449: 
- 450: 
- 451: def run_e4(
- 452:     config_path: Path,
- 453:     runs_out_path: Path,
- 454:     tables_dir: Path,
- 455:     figs_dir: Path,
- 456: ) -> dict[str, Any]:
- 457:     """Execute Experiment E4 (RQ4): 24-cell false alarms, flakiness, and N0-vs-N3 safety check."""
- 458:     cfg = _load_config(config_path)
- 459:     validate_cuts_against_config(cfg)
- 460: 
- 461:     base_seed = int(cfg["base_seed"])
- 462:     n_per_wf = int(cfg.get("e4_schedules_per_cell", 200))
- 463:     if n_per_wf < 200:
- 464:         raise ValueError(f"E4 requires >= 200 schedules per workflow/cell, got {n_per_wf}")
- 465: 
- 466:     norm_levels = tuple(str(n) for n in cfg.get("normalization_levels", list(VALID_NORM_LEVELS)))
- 467:     ablation_profiles = tuple(str(p) for p in cfg.get("e4_ablation_profiles", list(VALID_NORM_PROFILES)))
- 468:     noise_levels = tuple(str(z) for z in cfg.get("noise_levels", list(VALID_NOISE_LEVELS)))
- 469:     dld_ref = float(cfg.get("statistics", {}).get("dld_false_alarm_reference", 0.104))
- 470:     budget = int(cfg.get("e2_max_runs_per_mutant", 300))
- 471: 
- 472:     inputs_a = generate_inputs("A", 50, seed=base_seed + 4100)
- 473:     inputs_b = generate_inputs("B", 50, seed=base_seed + 4200)
- 474: 
- 475:     schedules_by_oracle: dict[str, dict[str, list[InterruptionSchedule]]] = {
- 476:         "MR": {
- 477:             "A": generate_s1_schedules("A", inputs_a, budget=n_per_wf, seed=base_seed + 4301),
- 478:             "B": generate_s1_schedules("B", inputs_b, budget=n_per_wf, seed=base_seed + 4302),
- 479:         },
- 480:         "B2": {
- 481:             "A": generate_s1_schedules("A", inputs_a, budget=n_per_wf, seed=base_seed + 4401, active_mrs=("B2",)),
- 482:             "B": generate_s1_schedules("B", inputs_b, budget=n_per_wf, seed=base_seed + 4402, active_mrs=("B2",)),
+ 423:
+ 424:
+ 425: def _format_p(p: float) -> float:
+ 426:     return round(p, 8) if (p == 0.0 or p >= 1e-6) else float(f"{p:.6e}")
+ 427:
+ 428:
+ 429: def _evaluate_mutant_noisy_schedules(
+ 430:     spec: Any,
+ 431:     schedules: list[InterruptionSchedule],
+ 432:     noise_level: str,
+ 433:     norm_level: str,
+ 434:     base_noise_seed: int,
+ 435: ) -> tuple[int, int, str, list[str], InterruptionSchedule | None, int, float]:
+ 436:     """Run mutant across ``schedules`` under deterministic per-schedule noise until first kill."""
+ 437:     mut_bf, mut_sf = spec.make_factories()
+ 438:     t0 = time.perf_counter()
+ 439:     for run_idx, sched in enumerate(schedules, start=1):
+ 440:         noise_seed = base_noise_seed + (run_idx - 1) * 17
+ 441:         bf, sf = make_noisy_factories(
+ 442:             noise_level,
+ 443:             noise_seed,
+ 444:             base_backend_factory=mut_bf,
+ 445:             base_session_factory=mut_sf,
+ 446:         )
+ 447:         res = execute_mr_schedule(sched, backend_factory=bf, session_factory=sf, norm_level=norm_level)
+ 448:         if res.killed:
+ 449:             elapsed_ms = (time.perf_counter() - t0) * 1000.0
+ 450:             return 1, run_idx, res.mr_violated, res.diff_fields, sched, noise_seed, elapsed_ms
+ 451:     elapsed_ms = (time.perf_counter() - t0) * 1000.0
+ 452:     return 0, 0, "", [], None, 0, elapsed_ms
+ 453:
+ 454:
+ 455: def run_e4(
+ 456:     config_path: Path,
+ 457:     runs_out_path: Path,
+ 458:     tables_dir: Path,
+ 459:     figs_dir: Path,
+ 460: ) -> dict[str, Any]:
+ 461:     """Execute Experiment E4 (RQ4): 24-cell false alarms, flakiness, and N0-vs-N3 safety check."""
+ 462:     cfg = _load_config(config_path)
+ 463:     validate_cuts_against_config(cfg)
+ 464:
+ 465:     base_seed = int(cfg["base_seed"])
+ 466:     n_per_wf = int(cfg.get("e4_schedules_per_cell", 200))
+ 467:     if n_per_wf < 200:
+ 468:         raise ValueError(f"E4 requires >= 200 schedules per workflow/cell, got {n_per_wf}")
+ 469:
+ 470:     norm_levels = tuple(str(n) for n in cfg.get("normalization_levels", list(VALID_NORM_LEVELS)))
+ 471:     ablation_profiles = tuple(str(p) for p in cfg.get("e4_ablation_profiles", list(VALID_NORM_PROFILES)))
+ 472:     noise_levels = tuple(str(z) for z in cfg.get("noise_levels", list(VALID_NOISE_LEVELS)))
+ 473:     dld_ref = float(cfg.get("statistics", {}).get("dld_false_alarm_reference", 0.104))
+ 474:     budget = int(cfg.get("e2_max_runs_per_mutant", 300))
+ 475:
+ 476:     inputs_a = generate_inputs("A", 50, seed=base_seed + 4100)
+ 477:     inputs_b = generate_inputs("B", 50, seed=base_seed + 4200)
+ 478:
+ 479:     schedules_by_oracle: dict[str, dict[str, list[InterruptionSchedule]]] = {
+ 480:         "MR": {
+ 481:             "A": generate_s1_schedules("A", inputs_a, budget=n_per_wf, seed=base_seed + 4301),
+ 482:             "B": generate_s1_schedules("B", inputs_b, budget=n_per_wf, seed=base_seed + 4302),
  483:         },
- 484:     }
- 485: 
+ 484:         "B2": {
+ 485:             "A": generate_s1_schedules("A", inputs_a, budget=n_per_wf, seed=base_seed + 4401, active_mrs=("B2",)),
+ 486:             "B": generate_s1_schedules("B", inputs_b, budget=n_per_wf, seed=base_seed + 4402, active_mrs=("B2",)),
+ 487:         },
+ 488:     }
+ 489:
 ```
 
 Các so sánh cấu hình chuẩn hóa trên cùng lịch dùng Exact McNemar ghép cặp và CI Newcombe, kèm Holm theo họ. So sánh MR với B2 hiện dùng hai tập lịch khác nhau và kiểm định hai tỷ lệ, không được mô tả thành cặp lịch giống nhau. Mức DLD 10,4% chỉ là tham chiếu bối cảnh.
@@ -1961,510 +1986,532 @@ Lịch được chạy tuần tự đến lần phát hiện đầu tiên. Ngoà
 
 ##### Phần 5F — Quét Lưới 24 Ô Tích lũy + 24 Ô Leave-One-Out & Kiểm chứng Tính Đơn điệu Hai Chiều 
 
-[Nguồn hiện hành exp/e4.py L486–L544](../../exp/e4.py#L486-L544)
+[Nguồn hiện hành exp/e4.py L490–L548](../../exp/e4.py#L490-L548)
 
 
 ```python
- 486:     e4_records: list[RunRecord] = []
- 487:     cell_rows: list[dict[str, Any]] = []
- 488:     cell_lookup: dict[tuple[str, str, str], dict[str, Any]] = {}
- 489:     ablation_lookup: dict[tuple[str, str, str], dict[str, Any]] = {}
- 490:     alarm_vec_lookup: dict[tuple[str, str, str], list[int]] = {}
- 491: 
- 492:     for oracle in ORACLES:
- 493:         for noise_level in noise_levels:
- 494:             for norm_level in norm_levels:
- 495:                 row, abl_row, cell_recs, alarm_vec = _evaluate_norm_cell(
- 496:                     oracle=oracle,
- 497:                     noise_level=noise_level,
- 498:                     norm_profile=norm_level,
- 499:                     schedules_by_wf=schedules_by_oracle[oracle],
- 500:                     base_seed=base_seed,
- 501:                     n_per_wf=n_per_wf,
- 502:                     dld_ref=dld_ref,
- 503:                     record_runs=True,
- 504:                 )
- 505:                 cell_rows.append(row)
- 506:                 cell_lookup[(oracle, noise_level, norm_level)] = row
- 507:                 ablation_lookup[(oracle, noise_level, norm_level)] = abl_row
- 508:                 alarm_vec_lookup[(oracle, noise_level, norm_level)] = alarm_vec
- 509:                 e4_records.extend(cell_recs)
- 510: 
- 511:             for prof in ablation_profiles:
- 512:                 if (oracle, noise_level, prof) in ablation_lookup:
- 513:                     continue
- 514:                 _, abl_row, _, alarm_vec = _evaluate_norm_cell(
- 515:                     oracle=oracle,
- 516:                     noise_level=noise_level,
- 517:                     norm_profile=prof,
- 518:                     schedules_by_wf=schedules_by_oracle[oracle],
- 519:                     base_seed=base_seed,
- 520:                     n_per_wf=n_per_wf,
- 521:                     dld_ref=dld_ref,
- 522:                     record_runs=False,
- 523:                 )
- 524:                 ablation_lookup[(oracle, noise_level, prof)] = abl_row
- 525:                 alarm_vec_lookup[(oracle, noise_level, prof)] = alarm_vec
- 526: 
- 527:     ablation_rows: list[dict[str, Any]] = [
- 528:         ablation_lookup[(oracle, noise_level, prof)]
- 529:         for oracle in ORACLES
- 530:         for noise_level in noise_levels
- 531:         for prof in ablation_profiles
- 532:     ]
- 533: 
- 534:     # Verify monotonicity across normalization N0 >= N1 >= N2 >= N3 and noise Z0 <= Z1 <= Z2
- 535:     for oracle in ORACLES:
- 536:         for z_lvl in noise_levels:
- 537:             rates_n = [cell_lookup[(oracle, z_lvl, n_lvl)]["false_alarms_total"] for n_lvl in norm_levels]
- 538:             if any(rates_n[i] < rates_n[i + 1] for i in range(len(rates_n) - 1)):
- 539:                 raise AssertionError(f"Non-monotonic normalization trend for ({oracle}, {z_lvl}): {rates_n}")
- 540:         for n_lvl in norm_levels:
- 541:             rates_z = [cell_lookup[(oracle, z_lvl, n_lvl)]["false_alarms_total"] for z_lvl in noise_levels]
- 542:             if any(rates_z[i] > rates_z[i + 1] for i in range(len(rates_z) - 1)):
- 543:                 raise AssertionError(f"Non-monotonic noise trend for ({oracle}, {n_lvl}): {rates_z}")
- 544: 
+ 490:     e4_records: list[RunRecord] = []
+ 491:     cell_rows: list[dict[str, Any]] = []
+ 492:     cell_lookup: dict[tuple[str, str, str], dict[str, Any]] = {}
+ 493:     ablation_lookup: dict[tuple[str, str, str], dict[str, Any]] = {}
+ 494:     alarm_vec_lookup: dict[tuple[str, str, str], list[int]] = {}
+ 495:
+ 496:     for oracle in ORACLES:
+ 497:         for noise_level in noise_levels:
+ 498:             for norm_level in norm_levels:
+ 499:                 row, abl_row, cell_recs, alarm_vec = _evaluate_norm_cell(
+ 500:                     oracle=oracle,
+ 501:                     noise_level=noise_level,
+ 502:                     norm_profile=norm_level,
+ 503:                     schedules_by_wf=schedules_by_oracle[oracle],
+ 504:                     base_seed=base_seed,
+ 505:                     n_per_wf=n_per_wf,
+ 506:                     dld_ref=dld_ref,
+ 507:                     record_runs=True,
+ 508:                 )
+ 509:                 cell_rows.append(row)
+ 510:                 cell_lookup[(oracle, noise_level, norm_level)] = row
+ 511:                 ablation_lookup[(oracle, noise_level, norm_level)] = abl_row
+ 512:                 alarm_vec_lookup[(oracle, noise_level, norm_level)] = alarm_vec
+ 513:                 e4_records.extend(cell_recs)
+ 514:
+ 515:             for prof in ablation_profiles:
+ 516:                 if (oracle, noise_level, prof) in ablation_lookup:
+ 517:                     continue
+ 518:                 _, abl_row, _, alarm_vec = _evaluate_norm_cell(
+ 519:                     oracle=oracle,
+ 520:                     noise_level=noise_level,
+ 521:                     norm_profile=prof,
+ 522:                     schedules_by_wf=schedules_by_oracle[oracle],
+ 523:                     base_seed=base_seed,
+ 524:                     n_per_wf=n_per_wf,
+ 525:                     dld_ref=dld_ref,
+ 526:                     record_runs=False,
+ 527:                 )
+ 528:                 ablation_lookup[(oracle, noise_level, prof)] = abl_row
+ 529:                 alarm_vec_lookup[(oracle, noise_level, prof)] = alarm_vec
+ 530:
+ 531:     ablation_rows: list[dict[str, Any]] = [
+ 532:         ablation_lookup[(oracle, noise_level, prof)]
+ 533:         for oracle in ORACLES
+ 534:         for noise_level in noise_levels
+ 535:         for prof in ablation_profiles
+ 536:     ]
+ 537:
+ 538:     # Verify monotonicity across normalization N0 >= N1 >= N2 >= N3 and noise Z0 <= Z1 <= Z2
+ 539:     for oracle in ORACLES:
+ 540:         for z_lvl in noise_levels:
+ 541:             rates_n = [cell_lookup[(oracle, z_lvl, n_lvl)]["false_alarms_total"] for n_lvl in norm_levels]
+ 542:             if any(rates_n[i] < rates_n[i + 1] for i in range(len(rates_n) - 1)):
+ 543:                 raise AssertionError(f"Non-monotonic normalization trend for ({oracle}, {z_lvl}): {rates_n}")
+ 544:         for n_lvl in norm_levels:
+ 545:             rates_z = [cell_lookup[(oracle, z_lvl, n_lvl)]["false_alarms_total"] for z_lvl in noise_levels]
+ 546:             if any(rates_z[i] > rates_z[i + 1] for i in range(len(rates_z) - 1)):
+ 547:                 raise AssertionError(f"Non-monotonic noise trend for ({oracle}, {n_lvl}): {rates_z}")
+ 548:
 ```
 ##### Phần 5G — Họ Kiểm định Thống kê 1 (`N0_vs_N3`) & Họ 2 (`MR_vs_B2_same_cell`) 
 
-[Nguồn hiện hành exp/e4.py L545–L607](../../exp/e4.py#L545-L607)
+[Nguồn hiện hành exp/e4.py L549–L611](../../exp/e4.py#L549-L611)
 
 
 ```python
- 545:     # Statistical comparisons (3 families with Holm correction)
- 546:     stats_rows: list[dict[str, Any]] = []
- 547: 
- 548:     # Family 1: N0 vs N3 (paired exact McNemar, alternative="greater") across {MR, B2} x {Z0, Z1, Z2}
- 549:     fam1_pairs = [
- 550:         (
- 551:             f"{oracle} {z_lvl}: N0 vs N3",
- 552:             oracle,
- 553:             z_lvl,
- 554:             "N0_vs_N3",
- 555:             cell_lookup[(oracle, z_lvl, "N0")],
- 556:             cell_lookup[(oracle, z_lvl, "N3")],
- 557:             alarm_vec_lookup[(oracle, z_lvl, "N0")],
- 558:             alarm_vec_lookup[(oracle, z_lvl, "N3")],
- 559:         )
- 560:         for oracle in ORACLES
- 561:         for z_lvl in noise_levels
- 562:     ]
- 563:     stats_rows.extend(_run_paired_mcnemar_family("N0_vs_N3", fam1_pairs, alternative="greater"))
- 564: 
- 565:     # Family 2: MR vs B2 in the same (Z, N) cell (two-sided independent two-proportion z-test)
- 566:     fam2_entries: list[dict[str, Any]] = []
- 567:     fam2_pvals: list[float] = []
- 568:     for z_lvl in noise_levels:
- 569:         for n_lvl in norm_levels:
- 570:             rmr = cell_lookup[("MR", z_lvl, n_lvl)]
- 571:             rb2 = cell_lookup[("B2", z_lvl, n_lvl)]
- 572:             z_stat, p_val = two_proportion_z_test(
- 573:                 rmr["false_alarms_total"],
- 574:                 rmr["n_schedules_total"],
- 575:                 rb2["false_alarms_total"],
- 576:                 rb2["n_schedules_total"],
- 577:                 alternative="two-sided",
- 578:             )
- 579:             fam2_pvals.append(p_val)
- 580:             fam2_entries.append(
- 581:                 {
- 582:                     "family": "MR_vs_B2_same_cell",
- 583:                     "comparison": f"{z_lvl}/{n_lvl}: MR vs B2",
- 584:                     "test_method": "two_prop_z",
- 585:                     "oracle": "MR_vs_B2",
- 586:                     "noise_level": z_lvl,
- 587:                     "norm_level": n_lvl,
- 588:                     "k1": rmr["false_alarms_total"],
- 589:                     "n1": rmr["n_schedules_total"],
- 590:                     "rate1": rmr["false_alarm_rate"],
- 591:                     "k2_or_ref": rb2["false_alarms_total"],
- 592:                     "n2": rb2["n_schedules_total"],
- 593:                     "rate2_or_ref": rb2["false_alarm_rate"],
- 594:                     "diff_rate": round(rmr["false_alarm_rate"] - rb2["false_alarm_rate"], 4),
- 595:                     "ci_low": "",
- 596:                     "ci_high": "",
- 597:                     "mcnemar_b": "",
- 598:                     "mcnemar_c": "",
- 599:                     "z_stat": round(z_stat, 4),
- 600:                     "p_value": round(p_val, 8),
- 601:                 }
- 602:             )
- 603:     for entry, p_adj in zip(fam2_entries, holm_step_down(fam2_pvals)):
- 604:         entry["p_value_holm"] = round(p_adj, 8)
- 605:         entry["significant_005"] = int(p_adj < 0.05)
- 606:         stats_rows.append(entry)
- 607: 
+ 549:     # Statistical comparisons (3 families with Holm correction)
+ 550:     stats_rows: list[dict[str, Any]] = []
+ 551:
+ 552:     # Family 1: N0 vs N3 (paired exact McNemar, alternative="greater") across {MR, B2} x {Z0, Z1, Z2}
+ 553:     fam1_pairs = [
+ 554:         (
+ 555:             f"{oracle} {z_lvl}: N0 vs N3",
+ 556:             oracle,
+ 557:             z_lvl,
+ 558:             "N0_vs_N3",
+ 559:             cell_lookup[(oracle, z_lvl, "N0")],
+ 560:             cell_lookup[(oracle, z_lvl, "N3")],
+ 561:             alarm_vec_lookup[(oracle, z_lvl, "N0")],
+ 562:             alarm_vec_lookup[(oracle, z_lvl, "N3")],
+ 563:         )
+ 564:         for oracle in ORACLES
+ 565:         for z_lvl in noise_levels
+ 566:     ]
+ 567:     stats_rows.extend(_run_paired_mcnemar_family("N0_vs_N3", fam1_pairs, alternative="greater"))
+ 568:
+ 569:     # Family 2: MR vs B2 in the same (Z, N) cell (two-sided independent two-proportion z-test)
+ 570:     fam2_entries: list[dict[str, Any]] = []
+ 571:     fam2_pvals: list[float] = []
+ 572:     for z_lvl in noise_levels:
+ 573:         for n_lvl in norm_levels:
+ 574:             rmr = cell_lookup[("MR", z_lvl, n_lvl)]
+ 575:             rb2 = cell_lookup[("B2", z_lvl, n_lvl)]
+ 576:             z_stat, p_val = two_proportion_z_test(
+ 577:                 rmr["false_alarms_total"],
+ 578:                 rmr["n_schedules_total"],
+ 579:                 rb2["false_alarms_total"],
+ 580:                 rb2["n_schedules_total"],
+ 581:                 alternative="two-sided",
+ 582:             )
+ 583:             fam2_pvals.append(p_val)
+ 584:             fam2_entries.append(
+ 585:                 {
+ 586:                     "family": "MR_vs_B2_same_cell",
+ 587:                     "comparison": f"{z_lvl}/{n_lvl}: MR vs B2",
+ 588:                     "test_method": "two_prop_z",
+ 589:                     "oracle": "MR_vs_B2",
+ 590:                     "noise_level": z_lvl,
+ 591:                     "norm_level": n_lvl,
+ 592:                     "k1": rmr["false_alarms_total"],
+ 593:                     "n1": rmr["n_schedules_total"],
+ 594:                     "rate1": rmr["false_alarm_rate"],
+ 595:                     "k2_or_ref": rb2["false_alarms_total"],
+ 596:                     "n2": rb2["n_schedules_total"],
+ 597:                     "rate2_or_ref": rb2["false_alarm_rate"],
+ 598:                     "diff_rate": round(rmr["false_alarm_rate"] - rb2["false_alarm_rate"], 4),
+ 599:                     "ci_low": "",
+ 600:                     "ci_high": "",
+ 601:                     "mcnemar_b": "",
+ 602:                     "mcnemar_c": "",
+ 603:                     "z_stat": round(z_stat, 4),
+ 604:                     "p_value": _format_p(p_val),
+ 605:                 }
+ 606:             )
+ 607:     for entry, p_adj in zip(fam2_entries, holm_step_down(fam2_pvals)):
+ 608:         entry["p_value_holm"] = _format_p(p_adj)
+ 609:         entry["significant_005"] = int(p_adj < 0.05)
+ 610:         stats_rows.append(entry)
+ 611:
 ```
 ##### Phần 5H — Họ Kiểm định 3 (`N3_vs_DLD_10_4_ref`) & Hai Họ Kiểm định Tách Thành phần Leave-One-Out 
 
-[Nguồn hiện hành exp/e4.py L608–L700](../../exp/e4.py#L608-L700)
+[Nguồn hiện hành exp/e4.py L612–L704](../../exp/e4.py#L612-L704)
 
 
 ```python
- 608:     # Family 3: N3 vs 10.4% Data Loss Detector reference (one-sample score z-test, less)
- 609:     fam3_entries: list[dict[str, Any]] = []
- 610:     fam3_pvals: list[float] = []
- 611:     for oracle in ORACLES:
- 612:         for z_lvl in noise_levels:
- 613:             r3 = cell_lookup[(oracle, z_lvl, "N3")]
- 614:             z_stat, p_val = _one_proportion_less_z_test(
- 615:                 r3["false_alarms_total"],
- 616:                 r3["n_schedules_total"],
- 617:                 dld_ref,
- 618:             )
- 619:             fam3_pvals.append(p_val)
- 620:             fam3_entries.append(
- 621:                 {
- 622:                     "family": "N3_vs_DLD_10_4_ref",
- 623:                     "comparison": f"{oracle} {z_lvl} N3 vs {dld_ref:.1%}",
- 624:                     "test_method": "one_prop_z",
- 625:                     "oracle": oracle,
- 626:                     "noise_level": z_lvl,
- 627:                     "norm_level": "N3",
- 628:                     "k1": r3["false_alarms_total"],
- 629:                     "n1": r3["n_schedules_total"],
- 630:                     "rate1": r3["false_alarm_rate"],
- 631:                     "k2_or_ref": f"ref_{dld_ref:.3f}",
- 632:                     "n2": r3["n_schedules_total"],
- 633:                     "rate2_or_ref": dld_ref,
- 634:                     "diff_rate": round(r3["false_alarm_rate"] - dld_ref, 4),
- 635:                     "ci_low": r3["wilson_ci_low"],
- 636:                     "ci_high": r3["wilson_ci_high"],
- 637:                     "mcnemar_b": "",
- 638:                     "mcnemar_c": "",
- 639:                     "z_stat": round(z_stat, 4),
- 640:                     "p_value": round(p_val, 8),
- 641:                 }
- 642:             )
- 643:     for entry, p_adj in zip(fam3_entries, holm_step_down(fam3_pvals)):
- 644:         entry["p_value_holm"] = round(p_adj, 8)
- 645:         entry["significant_005"] = int(p_adj < 0.05)
- 646:         stats_rows.append(entry)
- 647: 
- 648:     # Component-wise ablation stats: paired Exact McNemar on stepwise marginal + leave-one-out necessity
- 649:     stepwise_pairs = [
- 650:         (
- 651:             f"{oracle} {z_lvl}: {n_hi} vs {n_lo}",
- 652:             oracle,
- 653:             z_lvl,
- 654:             f"{n_hi}_vs_{n_lo}",
- 655:             ablation_lookup[(oracle, z_lvl, n_hi)],
- 656:             ablation_lookup[(oracle, z_lvl, n_lo)],
- 657:             alarm_vec_lookup[(oracle, z_lvl, n_hi)],
- 658:             alarm_vec_lookup[(oracle, z_lvl, n_lo)],
- 659:         )
- 660:         for oracle in ORACLES
- 661:         for z_lvl in noise_levels
- 662:         for n_hi, n_lo in (("N0", "N1"), ("N1", "N2"), ("N2", "N3"))
- 663:     ]
- 664:     loo_profiles = ("N3_no_timestamps", "N3_no_ids", "N3_no_tokens", "N3_no_unordered")
- 665:     loo_pairs = [
- 666:         (
- 667:             f"{oracle} {z_lvl}: {prof} vs N3",
- 668:             oracle,
- 669:             z_lvl,
- 670:             f"{prof}_vs_N3",
- 671:             ablation_lookup[(oracle, z_lvl, prof)],
- 672:             ablation_lookup[(oracle, z_lvl, "N3")],
- 673:             alarm_vec_lookup[(oracle, z_lvl, prof)],
- 674:             alarm_vec_lookup[(oracle, z_lvl, "N3")],
- 675:         )
- 676:         for oracle in ORACLES
- 677:         for z_lvl in noise_levels
- 678:         for prof in loo_profiles
- 679:     ]
- 680:     component_stats_rows = _run_paired_mcnemar_family(
- 681:         "stepwise_marginal",
- 682:         stepwise_pairs,
- 683:         alternative="greater",
- 684:     ) + _run_paired_mcnemar_family(
- 685:         "leave_one_out_necessity",
- 686:         loo_pairs,
+ 612:     # Family 3: N3 vs 10.4% Data Loss Detector reference (one-sample score z-test, less)
+ 613:     fam3_entries: list[dict[str, Any]] = []
+ 614:     fam3_pvals: list[float] = []
+ 615:     for oracle in ORACLES:
+ 616:         for z_lvl in noise_levels:
+ 617:             r3 = cell_lookup[(oracle, z_lvl, "N3")]
+ 618:             z_stat, p_val = _one_proportion_less_z_test(
+ 619:                 r3["false_alarms_total"],
+ 620:                 r3["n_schedules_total"],
+ 621:                 dld_ref,
+ 622:             )
+ 623:             fam3_pvals.append(p_val)
+ 624:             fam3_entries.append(
+ 625:                 {
+ 626:                     "family": "N3_vs_DLD_10_4_ref",
+ 627:                     "comparison": f"{oracle} {z_lvl} N3 vs {dld_ref:.1%}",
+ 628:                     "test_method": "one_prop_z",
+ 629:                     "oracle": oracle,
+ 630:                     "noise_level": z_lvl,
+ 631:                     "norm_level": "N3",
+ 632:                     "k1": r3["false_alarms_total"],
+ 633:                     "n1": r3["n_schedules_total"],
+ 634:                     "rate1": r3["false_alarm_rate"],
+ 635:                     "k2_or_ref": f"ref_{dld_ref:.3f}",
+ 636:                     "n2": r3["n_schedules_total"],
+ 637:                     "rate2_or_ref": dld_ref,
+ 638:                     "diff_rate": round(r3["false_alarm_rate"] - dld_ref, 4),
+ 639:                     "ci_low": r3["wilson_ci_low"],
+ 640:                     "ci_high": r3["wilson_ci_high"],
+ 641:                     "mcnemar_b": "",
+ 642:                     "mcnemar_c": "",
+ 643:                     "z_stat": round(z_stat, 4),
+ 644:                     "p_value": _format_p(p_val),
+ 645:                 }
+ 646:             )
+ 647:     for entry, p_adj in zip(fam3_entries, holm_step_down(fam3_pvals)):
+ 648:         entry["p_value_holm"] = _format_p(p_adj)
+ 649:         entry["significant_005"] = int(p_adj < 0.05)
+ 650:         stats_rows.append(entry)
+ 651:
+ 652:     # Component-wise ablation stats: paired Exact McNemar on stepwise marginal + leave-one-out necessity
+ 653:     stepwise_pairs = [
+ 654:         (
+ 655:             f"{oracle} {z_lvl}: {n_hi} vs {n_lo}",
+ 656:             oracle,
+ 657:             z_lvl,
+ 658:             f"{n_hi}_vs_{n_lo}",
+ 659:             ablation_lookup[(oracle, z_lvl, n_hi)],
+ 660:             ablation_lookup[(oracle, z_lvl, n_lo)],
+ 661:             alarm_vec_lookup[(oracle, z_lvl, n_hi)],
+ 662:             alarm_vec_lookup[(oracle, z_lvl, n_lo)],
+ 663:         )
+ 664:         for oracle in ORACLES
+ 665:         for z_lvl in noise_levels
+ 666:         for n_hi, n_lo in (("N0", "N1"), ("N1", "N2"), ("N2", "N3"))
+ 667:     ]
+ 668:     loo_profiles = ("N3_no_timestamps", "N3_no_ids", "N3_no_tokens", "N3_no_unordered")
+ 669:     loo_pairs = [
+ 670:         (
+ 671:             f"{oracle} {z_lvl}: {prof} vs N3",
+ 672:             oracle,
+ 673:             z_lvl,
+ 674:             f"{prof}_vs_N3",
+ 675:             ablation_lookup[(oracle, z_lvl, prof)],
+ 676:             ablation_lookup[(oracle, z_lvl, "N3")],
+ 677:             alarm_vec_lookup[(oracle, z_lvl, prof)],
+ 678:             alarm_vec_lookup[(oracle, z_lvl, "N3")],
+ 679:         )
+ 680:         for oracle in ORACLES
+ 681:         for z_lvl in noise_levels
+ 682:         for prof in loo_profiles
+ 683:     ]
+ 684:     component_stats_rows = _run_paired_mcnemar_family(
+ 685:         "stepwise_marginal",
+ 686:         stepwise_pairs,
  687:         alternative="greater",
- 688:     )
- 689:     for row_cs in component_stats_rows:
- 690:         if row_cs["family"] == "leave_one_out_necessity" and row_cs["noise_level"] == "Z2":
- 691:             if row_cs["significant_005"] != 1:
- 692:                 raise AssertionError(f"Expected significant Z2 leave-one-out degradation for {row_cs['comparison']}")
- 693:     for oracle in ORACLES:
- 694:         for prof in loo_profiles:
- 695:             z2_row = ablation_lookup[(oracle, "Z2", prof)]
- 696:             if z2_row["below_dld_10_4_pct"] != 0:
- 697:                 raise AssertionError(
- 698:                     f"Expected Z2 {oracle}/{prof} false alarms > 10.4% DLD ref, got {z2_row['false_alarm_rate']}"
- 699:                 )
- 700: 
+ 688:     ) + _run_paired_mcnemar_family(
+ 689:         "leave_one_out_necessity",
+ 690:         loo_pairs,
+ 691:         alternative="greater",
+ 692:     )
+ 693:     for row_cs in component_stats_rows:
+ 694:         if row_cs["family"] == "leave_one_out_necessity" and row_cs["noise_level"] == "Z2":
+ 695:             if row_cs["significant_005"] != 1:
+ 696:                 raise AssertionError(f"Expected significant Z2 leave-one-out degradation for {row_cs['comparison']}")
+ 697:     for oracle in ORACLES:
+ 698:         for prof in loo_profiles:
+ 699:             z2_row = ablation_lookup[(oracle, "Z2", prof)]
+ 700:             if z2_row["below_dld_10_4_pct"] != 0:
+ 701:                 raise AssertionError(
+ 702:                     f"Expected Z2 {oracle}/{prof} false alarms > 10.4% DLD ref, got {z2_row['false_alarm_rate']}"
+ 703:                 )
+ 704:
 ```
 ##### Phần 5I — Kiểm tra An toàn Safety Check trên 34 mutant × ba mức nhiễu (`N0` vs `N3`, `masked_by_n3 == 0`) 
 
-[Nguồn hiện hành exp/e4.py L701–L846](../../exp/e4.py#L701-L846)
+[Nguồn hiện hành exp/e4.py L705–L872](../../exp/e4.py#L705-L872)
 
 
 ```python
- 701:     # Full 102-combination fault-masking check: ALL 34 valid mutants x {Z0, Z1, Z2}
- 702:     n_screen = int(cfg.get("e2_screening_inputs", 50))
- 703:     n_eval = int(cfg.get("e2_eval_inputs", 50))
- 704:     _, valid_mutants = screen_all_mutants(n_inputs=n_screen, base_seed=base_seed, norm_level="N3")
- 705:     eval_inputs = {
- 706:         "A": generate_inputs("A", n_eval, seed=base_seed + 2100),
- 707:         "B": generate_inputs("B", n_eval, seed=base_seed + 2200),
- 708:     }
- 709:     eval_wf_seeds = {"A": base_seed + 2100, "B": base_seed + 2200}
- 710:     eval_schedules = {
- 711:         wf: generate_s1_schedules(wf, eval_inputs[wf], budget=budget, seed=eval_wf_seeds[wf])
- 712:         for wf in ("A", "B")
- 713:     }
- 714: 
- 715:     safety_rows: list[dict[str, Any]] = []
- 716:     for z_idx, z_lvl in enumerate(noise_levels):
- 717:         for m_idx, spec in enumerate(valid_mutants):
- 718:             wf = spec.workflow
- 719:             scheds = eval_schedules[wf]
- 720:             base_noise_seed = base_seed + 950_000 + z_idx * 50_000 + m_idx * 100
- 721: 
- 722:             n0_k, n0_rtk, n0_mr, n0_diffs, n0_sched, _, n0_ms = _evaluate_mutant_noisy_schedules(
- 723:                 spec=spec,
- 724:                 schedules=scheds,
- 725:                 noise_level=z_lvl,
- 726:                 norm_level="N0",
- 727:                 base_noise_seed=base_noise_seed,
- 728:             )
- 729:             n3_k, n3_rtk, n3_mr, n3_diffs, kill_sched, kill_noise_seed, n3_ms = _evaluate_mutant_noisy_schedules(
- 730:                 spec=spec,
- 731:                 schedules=scheds,
- 732:                 noise_level=z_lvl,
- 733:                 norm_level="N3",
- 734:                 base_noise_seed=base_noise_seed,
- 735:             )
- 736: 
- 737:             n0_noise_polluted = int(bool(classify_spurious_diff_components(n0_diffs)))
- 738:             golden_same_fa = 0
- 739:             if kill_sched is not None:
- 740:                 golden_same_fa, _, _, _ = _run_golden_schedule(
- 741:                     oracle="MR",
- 742:                     sched=kill_sched,
- 743:                     noise_level=z_lvl,
- 744:                     norm_level="N3",
- 745:                     noise_seed=kill_noise_seed,
- 746:                 )
- 747:             independent_diffs = []
- 748:             if kill_sched is not None:
- 749:                 from mut.independent_oracle import _check_spec_cont_1, _check_spec_cont_2, _check_spec_auth, _check_spec_idemp, _check_spec_json
- 750:                 from sut.reference import reference_observe
- 751:                 from mr.normalize import normalize_obs
- 752:                 bf, sf = spec.make_factories()
- 753:                 bf, sf = make_noisy_factories(z_lvl, kill_noise_seed, bf, sf)
- 754:                 sc = kill_sched
- 755:                 checker = {"MR1":_check_spec_cont_1,"MR2":_check_spec_cont_2,"MR3":_check_spec_auth,"MR4":_check_spec_idemp,"MR5":_check_spec_json}[sc.mr_name]
- 756:                 cut = sc.cut_chain if sc.mr_name == "MR2" else sc.cut_chain[0]
- 757:                 independent_diffs = checker(wf, sc.input_data, cut, sc.clock_seed, bf, sf, normalize_obs(reference_observe(wf, sc.input_data)), "N3")
- 758:             biz_attributed = int(bool(set(independent_diffs) & set(n3_diffs)))
- 759:             genuine_detected = int(n3_k == 1 and golden_same_fa == 0 and biz_attributed)
- 760:             masked = int(1 - genuine_detected)
- 761: 
- 762:             safety_rows.append(
- 763:                 {
- 764:                     "mutant_id": spec.mutant_id,
- 765:                     "operator_id": spec.operator_id,
- 766:                     "workflow": wf,
- 767:                     "fault_class": spec.fault_class,
- 768:                     "noise_level": z_lvl,
- 769:                     "n0_killed": n0_k,
- 770:                     "n0_runs_to_kill": n0_rtk,
- 771:                     "n0_mr_violated": n0_mr,
- 772:                     "n0_diff_fields": ";".join(n0_diffs),
- 773:                     "n0_noise_polluted": n0_noise_polluted,
- 774:                     "n3_killed": n3_k,
- 775:                     "n3_runs_to_kill": n3_rtk,
- 776:                     "n3_mr_violated": n3_mr,
- 777:                     "n3_diff_fields": ";".join(n3_diffs),
- 778:                     "golden_same_sched_n3_fa": golden_same_fa,
- 779:                     "biz_fault_attributed": biz_attributed,
- 780:                     "independent_contract": kill_sched.mr_name if kill_sched else "",
- 781:                     "independent_diff_fields": ";".join(independent_diffs),
- 782:                     "independent_clock_seed": kill_sched.clock_seed if kill_sched else "",
- 783:                     "independent_noise_seed": kill_noise_seed if kill_sched else "",
- 784:                     "masked_by_n3": masked,
- 785:                 }
- 786:             )
- 787:             for n_lvl, k_v, rtk_v, mr_v, diffs_v, ms_v in (
- 788:                 ("N0", n0_k, n0_rtk, n0_mr, n0_diffs, n0_ms),
- 789:                 ("N3", n3_k, n3_rtk, n3_mr, n3_diffs, n3_ms),
- 790:             ):
- 791:                 record_sched = kill_sched if n_lvl == "N3" else n0_sched
- 792:                 e4_records.append(
- 793:                     RunRecord(
- 794:                         exp="E4",
- 795:                         workflow=wf,
- 796:                         mutant_id=spec.mutant_id,
- 797:                         config="MR_safety",
- 798:                         strategy="S1",
- 799:                         seed=base_noise_seed,
- 800:                         schedule_id=record_sched.schedule_id if record_sched is not None else f"safety_{wf}_{z_lvl}_{n_lvl}",
- 801:                         cut_k=",".join(str(k) for k in record_sched.cut_chain) if record_sched is not None else "",
- 802:                         cut_class=record_sched.cut_class if record_sched is not None else "",
- 803:                         n_interrupts=record_sched.n_interrupts if record_sched is not None else 0,
- 804:                         killed=k_v,
- 805:                         mr_violated=mr_v,
- 806:                         diff_fields=";".join(diffs_v),
- 807:                         runs_to_kill=rtk_v,
- 808:                         time_ms=ms_v,
- 809:                         norm_level=n_lvl,
- 810:                         noise_level=z_lvl,
- 811:                     )
- 812:                 )
- 813: 
- 814:     masking_summary_rows: list[dict[str, Any]] = []
- 815:     for scope_label, subset in [
- 816:         *[(z_lvl, [r for r in safety_rows if r["noise_level"] == z_lvl]) for z_lvl in noise_levels],
- 817:         ("ALL", safety_rows),
- 818:     ]:
- 819:         n_m = len(subset)
- 820:         masked_c = sum(r["masked_by_n3"] for r in subset)
- 821:         genuine_c = n_m - masked_c
- 822:         m_lo, m_hi = wilson_ci(masked_c, n_m, confidence=0.95)
- 823:         n0_poll = sum(r["n0_noise_polluted"] for r in subset)
- 824:         if scope_label == "ALL":
- 825:             g_fa = sum(cell_lookup[("MR", z_lvl, "N3")]["false_alarms_total"] for z_lvl in noise_levels)
- 826:             g_n = sum(cell_lookup[("MR", z_lvl, "N3")]["n_schedules_total"] for z_lvl in noise_levels)
- 827:         else:
- 828:             g_fa = cell_lookup[("MR", scope_label, "N3")]["false_alarms_total"]
- 829:             g_n = cell_lookup[("MR", scope_label, "N3")]["n_schedules_total"]
- 830:         g_lo, g_hi = wilson_ci(g_fa, g_n, confidence=0.95)
- 831:         masking_summary_rows.append(
- 832:             {
- 833:                 "noise_level": scope_label,
- 834:                 "n_mutants": n_m,
- 835:                 "genuine_detected": genuine_c,
- 836:                 "masked_count": masked_c,
- 837:                 "fault_masking_rate": round(masked_c / float(n_m), 4),
- 838:                 "masking_wilson_ci_low": round(m_lo, 4),
- 839:                 "masking_wilson_ci_high": round(m_hi, 4),
- 840:                 "n0_noise_polluted_count": n0_poll,
- 841:                 "golden_mr_n3_fa_rate": round(g_fa / float(g_n), 4),
- 842:                 "golden_mr_n3_fa_ci_low": round(g_lo, 4),
- 843:                 "golden_mr_n3_fa_ci_high": round(g_hi, 4),
- 844:             }
- 845:         )
- 846: 
+ 705:     # Full 102-combination fault-masking check: ALL 34 valid mutants x {Z0, Z1, Z2}
+ 706:     n_screen = int(cfg.get("e2_screening_inputs", 50))
+ 707:     n_eval = int(cfg.get("e2_eval_inputs", 50))
+ 708:     _, valid_mutants = screen_all_mutants(n_inputs=n_screen, base_seed=base_seed, norm_level="N3")
+ 709:     eval_inputs = {
+ 710:         "A": generate_inputs("A", n_eval, seed=base_seed + 2100),
+ 711:         "B": generate_inputs("B", n_eval, seed=base_seed + 2200),
+ 712:     }
+ 713:     eval_wf_seeds = {"A": base_seed + 2100, "B": base_seed + 2200}
+ 714:     eval_schedules = {
+ 715:         wf: generate_s1_schedules(wf, eval_inputs[wf], budget=budget, seed=eval_wf_seeds[wf])
+ 716:         for wf in ("A", "B")
+ 717:     }
+ 718:
+ 719:     safety_rows: list[dict[str, Any]] = []
+ 720:     for z_idx, z_lvl in enumerate(noise_levels):
+ 721:         for m_idx, spec in enumerate(valid_mutants):
+ 722:             wf = spec.workflow
+ 723:             scheds = eval_schedules[wf]
+ 724:             base_noise_seed = base_seed + 950_000 + z_idx * 50_000 + m_idx * 100
+ 725:
+ 726:             n0_k, n0_rtk, n0_mr, n0_diffs, n0_sched, _, n0_ms = _evaluate_mutant_noisy_schedules(
+ 727:                 spec=spec,
+ 728:                 schedules=scheds,
+ 729:                 noise_level=z_lvl,
+ 730:                 norm_level="N0",
+ 731:                 base_noise_seed=base_noise_seed,
+ 732:             )
+ 733:             n3_k, n3_rtk, n3_mr, n3_diffs, kill_sched, kill_noise_seed, n3_ms = _evaluate_mutant_noisy_schedules(
+ 734:                 spec=spec,
+ 735:                 schedules=scheds,
+ 736:                 noise_level=z_lvl,
+ 737:                 norm_level="N3",
+ 738:                 base_noise_seed=base_noise_seed,
+ 739:             )
+ 740:
+ 741:             n0_noise_polluted = int(bool(classify_spurious_diff_components(n0_diffs)))
+ 742:             golden_same_fa = 0
+ 743:             if kill_sched is not None:
+ 744:                 golden_same_fa, _, _, _ = _run_golden_schedule(
+ 745:                     oracle="MR",
+ 746:                     sched=kill_sched,
+ 747:                     noise_level=z_lvl,
+ 748:                     norm_level="N3",
+ 749:                     noise_seed=kill_noise_seed,
+ 750:                 )
+ 751:             independent_diffs: list[str] = []
+ 752:             if kill_sched is not None:
+ 753:                 from mr.normalize import normalize_obs
+ 754:                 from mut.independent_oracle import (
+ 755:                     _check_spec_auth,
+ 756:                     _check_spec_cont_1,
+ 757:                     _check_spec_cont_2,
+ 758:                     _check_spec_idemp,
+ 759:                     _check_spec_json,
+ 760:                 )
+ 761:                 from sut.reference import reference_observe
+ 762:
+ 763:                 bf_ind, sf_ind = spec.make_factories()
+ 764:                 bf_ind, sf_ind = make_noisy_factories(z_lvl, kill_noise_seed, bf_ind, sf_ind)
+ 765:                 sc = kill_sched
+ 766:                 checker = {
+ 767:                     "MR1": _check_spec_cont_1,
+ 768:                     "MR2": _check_spec_cont_2,
+ 769:                     "MR3": _check_spec_auth,
+ 770:                     "MR4": _check_spec_idemp,
+ 771:                     "MR5": _check_spec_json,
+ 772:                 }[sc.mr_name]
+ 773:                 cut = sc.cut_chain if sc.mr_name == "MR2" else sc.cut_chain[0]
+ 774:                 independent_diffs = checker(
+ 775:                     wf,
+ 776:                     sc.input_data,
+ 777:                     cut,
+ 778:                     sc.clock_seed,
+ 779:                     bf_ind,
+ 780:                     sf_ind,
+ 781:                     normalize_obs(reference_observe(wf, sc.input_data)),
+ 782:                     "N3",
+ 783:                 )
+ 784:             biz_attributed = int(bool(set(independent_diffs) & set(n3_diffs)))
+ 785:             genuine_detected = int(n3_k == 1 and golden_same_fa == 0 and biz_attributed == 1)
+ 786:             masked = int(1 - genuine_detected)
+ 787:
+ 788:             safety_rows.append(
+ 789:                 {
+ 790:                     "mutant_id": spec.mutant_id,
+ 791:                     "operator_id": spec.operator_id,
+ 792:                     "workflow": wf,
+ 793:                     "fault_class": spec.fault_class,
+ 794:                     "noise_level": z_lvl,
+ 795:                     "n0_killed": n0_k,
+ 796:                     "n0_runs_to_kill": n0_rtk,
+ 797:                     "n0_mr_violated": n0_mr,
+ 798:                     "n0_diff_fields": ";".join(n0_diffs),
+ 799:                     "n0_noise_polluted": n0_noise_polluted,
+ 800:                     "n3_killed": n3_k,
+ 801:                     "n3_runs_to_kill": n3_rtk,
+ 802:                     "n3_mr_violated": n3_mr,
+ 803:                     "n3_diff_fields": ";".join(n3_diffs),
+ 804:                     "golden_same_sched_n3_fa": golden_same_fa,
+ 805:                     "biz_fault_attributed": biz_attributed,
+ 806:                     "independent_contract": kill_sched.mr_name if kill_sched is not None else "",
+ 807:                     "independent_diff_fields": ";".join(independent_diffs),
+ 808:                     "independent_clock_seed": kill_sched.clock_seed if kill_sched is not None else "",
+ 809:                     "independent_noise_seed": kill_noise_seed if kill_sched is not None else "",
+ 810:                     "masked_by_n3": masked,
+ 811:                 }
+ 812:             )
+ 813:             for n_lvl, k_v, rtk_v, mr_v, diffs_v, ms_v in (
+ 814:                 ("N0", n0_k, n0_rtk, n0_mr, n0_diffs, n0_ms),
+ 815:                 ("N3", n3_k, n3_rtk, n3_mr, n3_diffs, n3_ms),
+ 816:             ):
+ 817:                 record_sched = kill_sched if n_lvl == "N3" else n0_sched
+ 818:                 e4_records.append(
+ 819:                     RunRecord(
+ 820:                         exp="E4",
+ 821:                         workflow=wf,
+ 822:                         mutant_id=spec.mutant_id,
+ 823:                         config="MR_safety",
+ 824:                         strategy="S1",
+ 825:                         seed=base_noise_seed,
+ 826:                         schedule_id=record_sched.schedule_id if record_sched is not None else f"safety_{wf}_{z_lvl}_{n_lvl}",
+ 827:                         cut_k=",".join(str(k) for k in record_sched.cut_chain) if record_sched is not None else "",
+ 828:                         cut_class=record_sched.cut_class if record_sched is not None else "",
+ 829:                         n_interrupts=record_sched.n_interrupts if record_sched is not None else 0,
+ 830:                         killed=k_v,
+ 831:                         mr_violated=mr_v,
+ 832:                         diff_fields=";".join(diffs_v),
+ 833:                         runs_to_kill=rtk_v,
+ 834:                         time_ms=ms_v,
+ 835:                         norm_level=n_lvl,
+ 836:                         noise_level=z_lvl,
+ 837:                     )
+ 838:                 )
+ 839:
+ 840:     masking_summary_rows: list[dict[str, Any]] = []
+ 841:     for scope_label, subset in [
+ 842:         *[(z_lvl, [r for r in safety_rows if r["noise_level"] == z_lvl]) for z_lvl in noise_levels],
+ 843:         ("ALL", safety_rows),
+ 844:     ]:
+ 845:         n_m = len(subset)
+ 846:         masked_c = sum(r["masked_by_n3"] for r in subset)
+ 847:         genuine_c = n_m - masked_c
+ 848:         m_lo, m_hi = wilson_ci(masked_c, n_m, confidence=0.95)
+ 849:         n0_poll = sum(r["n0_noise_polluted"] for r in subset)
+ 850:         if scope_label == "ALL":
+ 851:             g_fa = sum(cell_lookup[("MR", z_lvl, "N3")]["false_alarms_total"] for z_lvl in noise_levels)
+ 852:             g_n = sum(cell_lookup[("MR", z_lvl, "N3")]["n_schedules_total"] for z_lvl in noise_levels)
+ 853:         else:
+ 854:             g_fa = cell_lookup[("MR", scope_label, "N3")]["false_alarms_total"]
+ 855:             g_n = cell_lookup[("MR", scope_label, "N3")]["n_schedules_total"]
+ 856:         g_lo, g_hi = wilson_ci(g_fa, g_n, confidence=0.95)
+ 857:         masking_summary_rows.append(
+ 858:             {
+ 859:                 "noise_level": scope_label,
+ 860:                 "n_mutants": n_m,
+ 861:                 "genuine_detected": genuine_c,
+ 862:                 "masked_count": masked_c,
+ 863:                 "fault_masking_rate": round(masked_c / float(n_m), 4),
+ 864:                 "masking_wilson_ci_low": round(m_lo, 4),
+ 865:                 "masking_wilson_ci_high": round(m_hi, 4),
+ 866:                 "n0_noise_polluted_count": n0_poll,
+ 867:                 "golden_mr_n3_fa_rate": round(g_fa / float(g_n), 4),
+ 868:                 "golden_mr_n3_fa_ci_low": round(g_lo, 4),
+ 869:                 "golden_mr_n3_fa_ci_high": round(g_hi, 4),
+ 870:             }
+ 871:         )
+ 872:
 ```
 ##### Phần 5J — Ghi Lũy đẳng `9.804` Dòng E4, Xuất 5 Bảng CSV & Vẽ 2 Bộ Đồ thị 
 
-[Nguồn hiện hành exp/e4.py L847–L908](../../exp/e4.py#L847-L908)
+[Nguồn hiện hành exp/e4.py L873–L934](../../exp/e4.py#L873-L934)
 
 
 ```python
- 847:     # Persist idempotently
- 848:     rewrite_runs_csv_for_exp(runs_out_path, "E4", e4_records)
- 849: 
- 850:     _write_csv(
- 851:         tables_dir / "e4.csv",
- 852:         E4_TABLE_COLUMNS,
- 853:         [[r[c] for c in E4_TABLE_COLUMNS] for r in cell_rows],
- 854:     )
- 855:     _write_csv(
- 856:         tables_dir / "e4_stats.csv",
- 857:         E4_STATS_COLUMNS,
- 858:         [[r[c] for c in E4_STATS_COLUMNS] for r in stats_rows],
- 859:     )
- 860:     _write_csv(
- 861:         tables_dir / "e4_safety_check.csv",
- 862:         E4_SAFETY_COLUMNS,
- 863:         [[r[c] for c in E4_SAFETY_COLUMNS] for r in safety_rows],
- 864:     )
- 865:     _write_csv(
- 866:         tables_dir / "e4_masking_summary.csv",
- 867:         E4_MASKING_SUMMARY_COLUMNS,
- 868:         [[r[c] for c in E4_MASKING_SUMMARY_COLUMNS] for r in masking_summary_rows],
- 869:     )
- 870:     _write_csv(
- 871:         tables_dir / "e4_component_ablation.csv",
- 872:         E4_COMPONENT_ABLATION_COLUMNS,
- 873:         [[r[c] for c in E4_COMPONENT_ABLATION_COLUMNS] for r in ablation_rows],
- 874:     )
- 875:     _write_csv(
- 876:         tables_dir / "e4_component_stats.csv",
- 877:         E4_STATS_COLUMNS,
- 878:         [[r[c] for c in E4_STATS_COLUMNS] for r in component_stats_rows],
- 879:     )
- 880: 
- 881:     plot_e4_false_alarms(
- 882:         cell_rows=cell_rows,
- 883:         dld_reference=dld_ref,
- 884:         out_pdf=figs_dir / "e4_false_alarms.pdf",
- 885:         out_png=figs_dir / "e4_false_alarms.png",
- 886:     )
- 887:     plot_e4_component_ablation(
- 888:         ablation_rows=ablation_rows,
- 889:         dld_reference=dld_ref,
- 890:         out_pdf=figs_dir / "e4_component_ablation.pdf",
- 891:         out_png=figs_dir / "e4_component_ablation.png",
- 892:     )
- 893: 
- 894:     return {
- 895:         "n_cells": len(cell_rows),
- 896:         "n_ablation_cells": len(ablation_rows),
- 897:         "n_per_wf": n_per_wf,
- 898:         "n_records": len(e4_records),
- 899:         "n_safety_mutants": len(valid_mutants),
- 900:         "n_safety_combos": len(safety_rows),
- 901:         "cell_rows": cell_rows,
- 902:         "ablation_rows": ablation_rows,
- 903:         "component_stats_rows": component_stats_rows,
- 904:         "stats_rows": stats_rows,
- 905:         "safety_rows": safety_rows,
- 906:         "masking_summary_rows": masking_summary_rows,
- 907:     }
- 908: 
+ 873:     # Persist idempotently
+ 874:     rewrite_runs_csv_for_exp(runs_out_path, "E4", e4_records)
+ 875:
+ 876:     _write_csv(
+ 877:         tables_dir / "e4.csv",
+ 878:         E4_TABLE_COLUMNS,
+ 879:         [[r[c] for c in E4_TABLE_COLUMNS] for r in cell_rows],
+ 880:     )
+ 881:     _write_csv(
+ 882:         tables_dir / "e4_stats.csv",
+ 883:         E4_STATS_COLUMNS,
+ 884:         [[r[c] for c in E4_STATS_COLUMNS] for r in stats_rows],
+ 885:     )
+ 886:     _write_csv(
+ 887:         tables_dir / "e4_safety_check.csv",
+ 888:         E4_SAFETY_COLUMNS,
+ 889:         [[r[c] for c in E4_SAFETY_COLUMNS] for r in safety_rows],
+ 890:     )
+ 891:     _write_csv(
+ 892:         tables_dir / "e4_masking_summary.csv",
+ 893:         E4_MASKING_SUMMARY_COLUMNS,
+ 894:         [[r[c] for c in E4_MASKING_SUMMARY_COLUMNS] for r in masking_summary_rows],
+ 895:     )
+ 896:     _write_csv(
+ 897:         tables_dir / "e4_component_ablation.csv",
+ 898:         E4_COMPONENT_ABLATION_COLUMNS,
+ 899:         [[r[c] for c in E4_COMPONENT_ABLATION_COLUMNS] for r in ablation_rows],
+ 900:     )
+ 901:     _write_csv(
+ 902:         tables_dir / "e4_component_stats.csv",
+ 903:         E4_STATS_COLUMNS,
+ 904:         [[r[c] for c in E4_STATS_COLUMNS] for r in component_stats_rows],
+ 905:     )
+ 906:
+ 907:     plot_e4_false_alarms(
+ 908:         cell_rows=cell_rows,
+ 909:         dld_reference=dld_ref,
+ 910:         out_pdf=figs_dir / "e4_false_alarms.pdf",
+ 911:         out_png=figs_dir / "e4_false_alarms.png",
+ 912:     )
+ 913:     plot_e4_component_ablation(
+ 914:         ablation_rows=ablation_rows,
+ 915:         dld_reference=dld_ref,
+ 916:         out_pdf=figs_dir / "e4_component_ablation.pdf",
+ 917:         out_png=figs_dir / "e4_component_ablation.png",
+ 918:     )
+ 919:
+ 920:     return {
+ 921:         "n_cells": len(cell_rows),
+ 922:         "n_ablation_cells": len(ablation_rows),
+ 923:         "n_per_wf": n_per_wf,
+ 924:         "n_records": len(e4_records),
+ 925:         "n_safety_mutants": len(valid_mutants),
+ 926:         "n_safety_combos": len(safety_rows),
+ 927:         "cell_rows": cell_rows,
+ 928:         "ablation_rows": ablation_rows,
+ 929:         "component_stats_rows": component_stats_rows,
+ 930:         "stats_rows": stats_rows,
+ 931:         "safety_rows": safety_rows,
+ 932:         "masking_summary_rows": masking_summary_rows,
+ 933:     }
+ 934:
 ```
 ##### Phần 5K — Bảng Tóm tắt Console `_print_summary` & Điểm Vào Dòng lệnh `main` 
 
-[Nguồn hiện hành exp/e4.py L909–L950](../../exp/e4.py#L909-L950)
+[Nguồn hiện hành exp/e4.py L935–L976](../../exp/e4.py#L935-L976)
 
 
 ```python
- 909: 
- 910: def _print_summary(result: dict[str, Any], runs_out_path: Path, tables_dir: Path, figs_dir: Path) -> None:
- 911:     print(
- 912:         f"[E4] Completed {result['n_cells']} cells x {result['n_per_wf']*2} schedules "
- 913:         f"+ {result['n_safety_mutants']} safety mutants ({result['n_records']} run records -> {runs_out_path})"
- 914:     )
- 915:     print("-" * 108)
- 916:     print(f"{'Oracle':<6} {'Noise':<5} {'Norm':<4} {'FA_A':>6} {'FA_B':>6} {'FA_Tot':>7} {'Rate':>7} {'Wilson 95% CI':>17} {'SameFlaky':>10} {'EnvFlaky':>9}")
- 917:     print("-" * 108)
- 918:     for r in result["cell_rows"]:
- 919:         ci_str = f"[{r['wilson_ci_low']:.4f}, {r['wilson_ci_high']:.4f}]"
- 920:         print(
- 921:             f"{r['oracle']:<6} {r['noise_level']:<5} {r['norm_level']:<4} "
- 922:             f"{r['false_alarms_a']:>6} {r['false_alarms_b']:>6} {r['false_alarms_total']:>7} "
- 923:             f"{r['false_alarm_rate']:>7.4f} {ci_str:>17} {r['flaky_same_seed_flips']:>10} {r['flaky_env_resample_flips']:>9}"
- 924:         )
- 925:     print("-" * 108)
- 926:     n3_safety_kills = sum(r["n3_killed"] for r in result["safety_rows"])
- 927:     n0_safety_kills = sum(r["n0_killed"] for r in result["safety_rows"])
- 928:     n_combos = len(result["safety_rows"])
- 929:     masked = sum(r["masked_by_n3"] for r in result["safety_rows"])
- 930:     print(
- 931:         f"[E4] Safety Check ({result['n_safety_mutants']} mutants x 3 noise levels = {n_combos} combos): "
- 932:         f"N0={n0_safety_kills}/{n_combos}, N3={n3_safety_kills}/{n_combos}, masked_by_N3={masked}"
- 933:     )
- 934:     print(f"[E4] Outputs -> {tables_dir}/e4*.csv & {figs_dir}/e4_false_alarms.pdf")
- 935: 
- 936: 
- 937: def main() -> None:
- 938:     parser = argparse.ArgumentParser(description="Run Experiment E4 (RQ4: False alarms, flakiness & N3 safety).")
- 939:     parser.add_argument("--config", type=Path, default=Path("configs/freeze.yaml"))
- 940:     parser.add_argument("--out", type=Path, default=Path("data/runs.csv"))
- 941:     parser.add_argument("--tables-dir", type=Path, default=Path("tables"))
- 942:     parser.add_argument("--figs-dir", type=Path, default=Path("figs"))
- 943:     args = parser.parse_args()
- 944: 
- 945:     result = run_e4(args.config, args.out, args.tables_dir, args.figs_dir)
- 946:     _print_summary(result, args.out, args.tables_dir, args.figs_dir)
- 947: 
- 948: 
- 949: if __name__ == "__main__":
- 950:     main()
+ 935:
+ 936: def _print_summary(result: dict[str, Any], runs_out_path: Path, tables_dir: Path, figs_dir: Path) -> None:
+ 937:     print(
+ 938:         f"[E4] Completed {result['n_cells']} cells x {result['n_per_wf']*2} schedules "
+ 939:         f"+ {result['n_safety_mutants']} safety mutants ({result['n_records']} run records -> {runs_out_path})"
+ 940:     )
+ 941:     print("-" * 108)
+ 942:     print(f"{'Oracle':<6} {'Noise':<5} {'Norm':<4} {'FA_A':>6} {'FA_B':>6} {'FA_Tot':>7} {'Rate':>7} {'Wilson 95% CI':>17} {'SameFlaky':>10} {'EnvFlaky':>9}")
+ 943:     print("-" * 108)
+ 944:     for r in result["cell_rows"]:
+ 945:         ci_str = f"[{r['wilson_ci_low']:.4f}, {r['wilson_ci_high']:.4f}]"
+ 946:         print(
+ 947:             f"{r['oracle']:<6} {r['noise_level']:<5} {r['norm_level']:<4} "
+ 948:             f"{r['false_alarms_a']:>6} {r['false_alarms_b']:>6} {r['false_alarms_total']:>7} "
+ 949:             f"{r['false_alarm_rate']:>7.4f} {ci_str:>17} {r['flaky_same_seed_flips']:>10} {r['flaky_env_resample_flips']:>9}"
+ 950:         )
+ 951:     print("-" * 108)
+ 952:     n3_safety_kills = sum(r["n3_killed"] for r in result["safety_rows"])
+ 953:     n0_safety_kills = sum(r["n0_killed"] for r in result["safety_rows"])
+ 954:     n_combos = len(result["safety_rows"])
+ 955:     masked = sum(r["masked_by_n3"] for r in result["safety_rows"])
+ 956:     print(
+ 957:         f"[E4] Safety Check ({result['n_safety_mutants']} mutants x 3 noise levels = {n_combos} combos): "
+ 958:         f"N0={n0_safety_kills}/{n_combos}, N3={n3_safety_kills}/{n_combos}, masked_by_N3={masked}"
+ 959:     )
+ 960:     print(f"[E4] Outputs -> {tables_dir}/e4*.csv & {figs_dir}/e4_false_alarms.pdf")
+ 961:
+ 962:
+ 963: def main() -> None:
+ 964:     parser = argparse.ArgumentParser(description="Run Experiment E4 (RQ4: False alarms, flakiness & N3 safety).")
+ 965:     parser.add_argument("--config", type=Path, default=Path("configs/freeze.yaml"))
+ 966:     parser.add_argument("--out", type=Path, default=Path("data/runs.csv"))
+ 967:     parser.add_argument("--tables-dir", type=Path, default=Path("tables"))
+ 968:     parser.add_argument("--figs-dir", type=Path, default=Path("figs"))
+ 969:     args = parser.parse_args()
+ 970:
+ 971:     result = run_e4(args.config, args.out, args.tables_dir, args.figs_dir)
+ 972:     _print_summary(result, args.out, args.tables_dir, args.figs_dir)
+ 973:
+ 974:
+ 975: if __name__ == "__main__":
+ 976:     main()
 ```
 ## Kết quả E4, chuẩn hóa và xác nhận lỗi độc lập
 
@@ -2571,7 +2618,7 @@ Mỗi mutant được chạy ở Z0/Z1/Z2. N0 có thể báo lỗi chỉ vì nhi
 | M05_B | Z0 | 9 | MR4 | customer_balance;inventory_stock;ledger_count;ledger_entry_ids;order_id | 0 | 0 |
 | M06_A | Z0 | 5 | MR3 | cross_user_restore_allowed | 0 | 0 |
 | M06_B | Z0 | 4 | MR3 | alt_device_restore_rejected | 0 | 0 |
-| M07_A | Z0 | 1 | MR1 | current_step;final_record;record_id;submission_ids;submitted_count;unordered_tags | 0 | 0 |
+| M07_A | Z0 | 1 | MR1 | current_step;final_record;record_id;submission_ids;submitted_count;unordered_tags;workflow_not_terminated | 0 | 0 |
 
 Bảng minh họa 12/102 dòng. Mở CSV liên kết để xem toàn bộ dữ liệu.
 

@@ -1,6 +1,16 @@
 # Chương 00: Lộ Trình Tổng Quan E4 & Kiến Trúc Nhiễu – Chuẩn Hóa
 
-> E4 đánh giá 24 ô chính, 48 ô ablation và 102 tổ hợp safety trên đủ 34 mutant × Z0/Z1/Z2. Lỗi N3 được phát lại bằng oracle độc lập tại đúng lịch và seed nhiễu. Log có 9.804 dòng E4 trên tổng 13.996 dòng. N3 vẫn xác nhận 102/102 lỗi và không có báo động giả trên golden.
+## Đồng bộ theo code `426dbca`
+
+Trước chuẩn hóa, [`sut/inspection.py`](../../../sut/inspection.py) chụp trạng thái bền vững và kiểm tra hai chiều order–ledger, chủ thể, số tiền, trạng thái xác nhận và tham chiếu ID. ID sai kiểu và danh sách ID null được trả thành diff. [`mr/normalize.py`](../../../mr/normalize.py) giữ ID sai kiểu để comparator JSON phân biệt boolean với số. N3 vẫn gán nhãn ID trong từng quan sát sau lớp kiểm tra này.
+
+MR3 thử user khác trên ba thiết bị original/alt/other và so backend trước/sau. MR4 và hợp đồng IDEMP gọi hai `replay_effect()` liên tiếp rồi so trạng thái trước/sau với tham chiếu. Các checker kiểm tra kết thúc workflow. [`mut/independent_oracle.py`](../../../mut/independent_oracle.py) duyệt cả chuỗi hai và ba cut phân biệt. Oracle dùng đặc tả riêng và cùng một số helper chuẩn hóa/kiểm tra bền vững với MR.
+
+Bảng thành phần có 24 ô cumulative và 24 ô leave-one-out. Safety có 34 mutant × ba mức nhiễu; mỗi tổ hợp tìm witness đầu tiên rồi kiểm tra golden và hợp đồng độc lập cùng lịch/seed. CSV vẫn xuất Wilson cho 102 tổ hợp và kiểm định với hằng số DLD 0,104. Đây là mô tả cách code tính; suy luận quần thể từ các quan sát lặp theo mutant cần thận trọng. DLD gốc báo tỷ lệ vi phạm giả trung bình theo ứng dụng, khác mẫu số lịch golden của P0.
+
+Các số liệu trong bảng được đối chiếu với CSV hiện hành. Các đoạn mã có liên kết khoảng dòng được cập nhật theo nguồn hiện tại.
+
+> E4 đánh giá 24 ô chính, 48 ô trong bảng thành phần (24 cumulative và 24 leave-one-out) và 102 tổ hợp safety trên đủ 34 mutant × Z0/Z1/Z2. Lỗi N3 được phát lại bằng oracle độc lập tại đúng lịch và seed nhiễu. Log có 9.804 dòng E4 trên tổng 13.996 dòng. N3 vẫn xác nhận 102/102 lỗi và không có báo động giả trên golden.
 
 ---
 
@@ -39,7 +49,7 @@ Khi [`exp/e4.py`](../../../exp/e4.py) đọc [`configs/freeze.yaml`](../../../co
 | Khóa trong YAML | Giá trị đóng băng | Vai trò kỹ thuật trong E4 |
 | :--- | :--- | :--- |
 | `frozen` & `frozen_at_stage` | `true`, `"WAVE2_REFREEZE"` | Xác nhận cấu hình đã đóng băng có kiểm soát ở Wave 2 (bổ sung bảng cắt bỏ thành phần E4 và độ nhạy 30 seed E3) |
-| `freeze_hash` | `"bba1c7de...e0fc"` (64 ký tự hex) | Chữ ký SHA-256 chuẩn tắc bảo vệ toàn bộ tham số thực nghiệm khỏi mọi chỉnh sửa âm thầm |
+| `freeze_hash` | `"460ca275...6b9"` (64 ký tự hex) | Chữ ký SHA-256 chuẩn tắc bảo vệ toàn bộ tham số thực nghiệm khỏi mọi chỉnh sửa âm thầm |
 | `base_seed` | `20261207` | Hạt giống gốc để dẫn xuất tách biệt hoàn toàn các luồng sinh input (`+4100/+4200`), lịch S1 (`+4301..+4402`), và nhiễu (`+900_000`) |
 | `e4_schedules_per_cell` | `200` | Số lịch ngắt S1 cho **mỗi workflow** trong 1 ô $\Rightarrow$ mỗi ô có $200 (\text{A}) + 200 (\text{B}) = 400$ lịch ngắt |
 | `normalization_levels` | `["N0", "N1", "N2", "N3"]` | 4 cấp chuẩn hóa tích lũy tạo nên 24 ô chính tắc trong `tables/e4.csv` và `data/runs.csv` |
@@ -114,7 +124,7 @@ Bên cạnh các cú pháp cơ bản đã trình bày ở bộ tài liệu E1 (`
 
 ### 3.4 `frozenset` & Toán tử hợp tập hợp `|` (*Set Union*)
 
-* **Xuất hiện ở:** [`mr/normalize.py:L1–L161`](../../../mr/normalize.py#L1-L161) và [`mr/normalize.py:L1–L161`](../../../mr/normalize.py#L1-L161).
+* **Xuất hiện ở:** [`mr/normalize.py:L1–L172`](../../../mr/normalize.py#L1-L172) và [`mr/normalize.py:L1–L172`](../../../mr/normalize.py#L1-L172).
 * **Ví dụ:**
   ```python
   _ID_KEYS: frozenset[str] = frozenset({"record_id", "submission_ids", "order_id", "ledger_entry_ids"})
@@ -126,7 +136,7 @@ Bên cạnh các cú pháp cơ bản đã trình bày ở bộ tài liệu E1 (`
 
 ### 3.5 Sắp xếp danh sách các `dict` bằng khóa JSON chuẩn tắc (`key=lambda item: json.dumps(...)`)
 
-* **Xuất hiện ở:** [`mr/normalize.py:L1–L161`](../../../mr/normalize.py#L1-L161).
+* **Xuất hiện ở:** [`mr/normalize.py:L1–L172`](../../../mr/normalize.py#L1-L172).
 * **Ví dụ:**
   ```python
   norm_child = sorted(
@@ -142,7 +152,7 @@ run_e4 dùng vòng lặp qua noise_levels và toàn bộ valid_mutants. Với 34
 
 ### 3.7 Dấu gạch dưới phân tách hàng nghìn trong hằng số nguyên (`900_000`, `500_000`)
 
-* **Xuất hiện ở:** [`exp/e4.py:L1–L950, L1–L950`](../../../exp/e4.py#L1-L950).
+* **Xuất hiện ở:** [`exp/e4.py:L1–L976, L1–L976`](../../../exp/e4.py#L1-L976).
 * **Ví dụ:**
   ```python
   noise_seed = base_seed + 900_000 + wf_offset + idx * 17
@@ -153,7 +163,7 @@ run_e4 dùng vòng lặp qua noise_levels và toàn bộ valid_mutants. Với 34
 
 ### 3.8 List Comprehension gộp 3 vòng lặp `for` phẳng
 
-* **Xuất hiện ở:** [`exp/e4.py:L1–L950`](../../../exp/e4.py#L1-L950) và [`exp/e4.py:L1–L950`](../../../exp/e4.py#L1-L950).
+* **Xuất hiện ở:** [`exp/e4.py:L1–L976`](../../../exp/e4.py#L1-L976) và [`exp/e4.py:L1–L976`](../../../exp/e4.py#L1-L976).
 * **Ví dụ:**
   ```python
   ablation_rows: list[dict[str, Any]] = [
@@ -167,7 +177,7 @@ run_e4 dùng vòng lặp qua noise_levels và toàn bộ valid_mutants. Với 34
 
 ### 3.9 Hàm phân phối chuẩn tắc `scipy.stats.norm` (`cdf`, `sf`, `ppf`)
 
-* **Xuất hiện ở:** [`exp/e4.py:L1–L950`](../../../exp/e4.py#L1-L950) và [`exp/stats.py:L1–L243, L1–L243`](../../../exp/stats.py#L1-L243).
+* **Xuất hiện ở:** [`exp/e4.py:L1–L976`](../../../exp/e4.py#L1-L976) và [`exp/stats.py:L1–L243, L1–L243`](../../../exp/stats.py#L1-L243).
 * **Ba hàm cốt lõi trên phân phối chuẩn tắc $\mathcal{N}(0, 1)$:**
   * `norm.cdf(z)` (*Cumulative Distribution Function*): Tính xác suất đuôi trái $\Phi(z) = P(Z \le z)$, dùng cho kiểm định một phía `H1: p < p0` (`_one_proportion_less_z_test`).
   * `norm.sf(z)` (*Survival Function*): Tính xác suất đuôi phải $1 - \Phi(z) = P(Z \ge z)$ với độ chính xác dấu phẩy động cao hơn `1.0 - norm.cdf(z)` ở vùng đuôi rất nhỏ ($z > 8$), dùng cho `alternative="greater"` và `"two-sided"` (`2.0 * norm.sf(abs(z))`).

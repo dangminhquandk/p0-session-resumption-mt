@@ -1,6 +1,16 @@
 # Chương 00: Lộ Trình Tổng Quan E2 & Kiến Trúc Đột Biến Không Xâm Lấn vs. Baselines
 
-> E2 dùng ground truth độc lập cho 36 mutant, giữ 34 có lỗi và loại hai trường hợp có lập luận tương đương. Năm cấu hình chính là MR, B1, B2, B4 và B5, cộng bốn cấu hình ablation. Log có 316 dòng. Kill rate dùng Exact McNemar ghép cặp. RTK chưa phát hiện dùng điểm phạt 301, được gọi rõ là runs_to_kill_penalized.
+## Đồng bộ theo code `426dbca`
+
+Trước chuẩn hóa, [`sut/inspection.py`](../../../sut/inspection.py) chụp trạng thái bền vững và kiểm tra hai chiều order–ledger, chủ thể, số tiền, trạng thái xác nhận và tham chiếu ID. ID sai kiểu và danh sách ID null được trả thành diff. [`mr/normalize.py`](../../../mr/normalize.py) giữ ID sai kiểu để comparator JSON phân biệt boolean với số. N3 vẫn gán nhãn ID trong từng quan sát sau lớp kiểm tra này.
+
+MR3 thử user khác trên ba thiết bị original/alt/other và so backend trước/sau. MR4 và hợp đồng IDEMP gọi hai `replay_effect()` liên tiếp rồi so trạng thái trước/sau với tham chiếu. Các checker kiểm tra kết thúc workflow. [`mut/independent_oracle.py`](../../../mut/independent_oracle.py) duyệt cả chuỗi hai và ba cut phân biệt. Oracle dùng đặc tả riêng và cùng một số helper chuẩn hóa/kiểm tra bền vững với MR.
+
+E2 dùng Exact McNemar theo cặp mutant, RTK chưa phát hiện nhận điểm phạt 301. E3 lấy trung bình theo seed cho từng mutant rồi ghép 34 cặp để kiểm định. Wilcoxon dùng SciPy `method="auto"`, A12 so mọi cặp chéo hai mẫu, bootstrap 5.000 lần lấy mẫu lại mutant. Holm hiệu chỉnh riêng từng họ chỉ số. Tỷ lệ, AUC và RTK được giữ nguyên độ chính xác đến lúc xuất bảng. Pipeline E3 ghi hai golden S2 ở seed đầu, tương ứng hai workflow; các dòng mutant qua 30 seed là đơn vị đánh giá khác với golden.
+
+Các số liệu trong bảng được đối chiếu với CSV hiện hành. Các đoạn mã có liên kết khoảng dòng được cập nhật theo nguồn hiện tại.
+
+> E2 dùng ground truth từ oracle đặc tả cài riêng cho 36 mutant, giữ 34 có lỗi và loại hai trường hợp có lập luận tương đương. Năm cấu hình chính là MR, B1, B2, B4 và B5, cộng bốn cấu hình ablation. Log có 316 dòng. Kill rate dùng Exact McNemar ghép cặp. RTK chưa phát hiện dùng điểm phạt 301, được gọi rõ là runs_to_kill_penalized.
 
 
 Đọc kèm [Chương 03a về oracle độc lập](03a_Oracle_Dac_Ta_Doc_Lap_va_Reference.md) để theo luồng SPEC và mô hình tham chiếu hiện tại.
@@ -44,7 +54,7 @@ Khi `run_e2` nạp [`configs/freeze.yaml`](../../../configs/freeze.yaml), các t
 
 | Khóa trong YAML | Giá trị đóng băng | Vai trò kỹ thuật trong E2 |
 | :--- | :--- | :--- |
-| `frozen` / `freeze_hash` | `true` / `"bba1c7de...e0fc"` | Khóa cứng toàn bộ cấu hình thực nghiệm bằng băm SHA-256 chuẩn hóa JSON |
+| `frozen` / `freeze_hash` | `true` / `"460ca275...6b9"` | Khóa cứng toàn bộ cấu hình thực nghiệm bằng băm SHA-256 chuẩn hóa JSON |
 | `base_seed` | `20261207` | Hạt giống gốc dùng để dẫn xuất các luồng sinh đầu vào tách biệt (không rò rỉ dữ liệu) |
 | `e2_screening_inputs` | `50` | Số đầu vào ngẫu nhiên/workflow dùng riêng cho bước **sàng lọc mutant tương đương** (`36 -> 34`) |
 | `e2_eval_inputs` | `50` | Số đầu vào ngẫu nhiên/workflow dùng riêng cho bước **đánh giá chính thức RQ2** |
@@ -64,7 +74,7 @@ Một chi tiết thiết kế chuẩn mực về mặt phương pháp luận th�
 | **Sàng lọc Mutant (Screening)** | `base_seed + 5100` (`20266307`) | `base_seed + 5200` (`20266407`) | `mut/filter.py` (50 inputs/WF; clock base `+6000`) |
 | **Đánh giá Chính thức E2 (Eval)** | `base_seed + 2100` (`20263307`) | `base_seed + 2200` (`20263407`) | `exp/e2.py` (50 inputs/WF; lịch `S1` & `B1`) |
 
-Nhờ sự tách biệt `+5100/+5200` với `+2100/+2200`, việc một mutant vượt qua vòng sàng lọc hoàn toàn không mớm trước bất kỳ ca kiểm thử nào cho vòng thi đấu chính thức giữa `MR` và `B1, B2, B4, B5`.
+Nhờ sự tách biệt `+5100/+5200` với `+2100/+2200`, tập đầu vào sàng lọc tách khỏi đầu vào đánh giá MR/B1/B2/B4/B5. Hai bên vẫn chia sẻ bộ sinh input, mô hình workflow và một số helper, nên seed khác nhau chỉ giảm tái sử dụng mẫu.
 
 ---
 
@@ -223,7 +233,7 @@ Bên cạnh các cú pháp nền tảng đã học ở E1 (`@dataclass`, `Path`,
 ### 3.14 Mô-đun `statistics` và Kiểu giao diện `typing.Sequence`
 
 * `statistics.mean(xs)` và `statistics.median(xs)` ([exp/e2.py:L1–L710](../../../exp/e2.py#L1-L710)): Thư viện thống kê chuẩn của Python tính trung bình cộng và trung vị (nếu số phần tử chẵn thì lấy trung bình của 2 phần tử giữa). Lưu ý cả hai hàm này sẽ ném `StatisticsError` nếu truyền list rỗng, nên code luôn rào điều kiện `if rtk_killed else 0.0` (ví dụ `B1` diệt `0` mutant nên `rtk_killed == []` $\to$ trả về `0.0` an toàn).
-* `Sequence[MutantSpec]` ([mut/filter.py:L1–L264](../../../mut/filter.py#L1-L264)): Kiểu tổng quát chấp nhận **mọi dãy có thứ tự, chỉ đọc** (cả `list` lẫn `tuple`), linh hoạt và an toàn hơn việc ép người gọi bắt buộc phải truyền `list[...]`.
+* `Sequence[MutantSpec]` ([mut/filter.py:L1–L290](../../../mut/filter.py#L1-L290)): Kiểu tổng quát chấp nhận **mọi dãy có thứ tự, chỉ đọc** (cả `list` lẫn `tuple`), linh hoạt và an toàn hơn việc ép người gọi bắt buộc phải truyền `list[...]`.
 
 ---
 

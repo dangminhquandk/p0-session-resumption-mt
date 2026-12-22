@@ -1,6 +1,16 @@
 # Chương 06. Đầu ra E2 và bộ kiểm thử
 
-> E2 dùng ground truth độc lập cho 36 mutant, giữ 34 có lỗi và loại hai trường hợp có lập luận tương đương. Năm cấu hình chính là MR, B1, B2, B4 và B5, cộng bốn cấu hình ablation. Log có 316 dòng. Kill rate dùng Exact McNemar ghép cặp. RTK chưa phát hiện dùng điểm phạt 301, được gọi rõ là runs_to_kill_penalized.
+## Đồng bộ theo code `426dbca`
+
+Trước chuẩn hóa, [`sut/inspection.py`](../../../sut/inspection.py) chụp trạng thái bền vững và kiểm tra hai chiều order–ledger, chủ thể, số tiền, trạng thái xác nhận và tham chiếu ID. ID sai kiểu và danh sách ID null được trả thành diff. [`mr/normalize.py`](../../../mr/normalize.py) giữ ID sai kiểu để comparator JSON phân biệt boolean với số. N3 vẫn gán nhãn ID trong từng quan sát sau lớp kiểm tra này.
+
+MR3 thử user khác trên ba thiết bị original/alt/other và so backend trước/sau. MR4 và hợp đồng IDEMP gọi hai `replay_effect()` liên tiếp rồi so trạng thái trước/sau với tham chiếu. Các checker kiểm tra kết thúc workflow. [`mut/independent_oracle.py`](../../../mut/independent_oracle.py) duyệt cả chuỗi hai và ba cut phân biệt. Oracle dùng đặc tả riêng và cùng một số helper chuẩn hóa/kiểm tra bền vững với MR.
+
+E2 dùng Exact McNemar theo cặp mutant, RTK chưa phát hiện nhận điểm phạt 301. E3 lấy trung bình theo seed cho từng mutant rồi ghép 34 cặp để kiểm định. Wilcoxon dùng SciPy `method="auto"`, A12 so mọi cặp chéo hai mẫu, bootstrap 5.000 lần lấy mẫu lại mutant. Holm hiệu chỉnh riêng từng họ chỉ số. Tỷ lệ, AUC và RTK được giữ nguyên độ chính xác đến lúc xuất bảng. Pipeline E3 ghi hai golden S2 ở seed đầu, tương ứng hai workflow; các dòng mutant qua 30 seed là đơn vị đánh giá khác với golden.
+
+Các số liệu trong bảng được đối chiếu với CSV hiện hành. Các đoạn mã có liên kết khoảng dòng được cập nhật theo nguồn hiện tại.
+
+> E2 dùng ground truth từ oracle đặc tả cài riêng cho 36 mutant, giữ 34 có lỗi và loại hai trường hợp có lập luận tương đương. Năm cấu hình chính là MR, B1, B2, B4 và B5, cộng bốn cấu hình ablation. Log có 316 dòng. Kill rate dùng Exact McNemar ghép cặp. RTK chưa phát hiện dùng điểm phạt 301, được gọi rõ là runs_to_kill_penalized.
 
 
 ## Kết quả E2 và cách đối chiếu với code hiện hành
@@ -44,14 +54,13 @@ Bảng audit độc lập được tạo bởi make audit-mutants. Manifest và 
 | B2 | 34 | 15 | 44.12% | 0 | 1.87 | 5728 |
 | B4 | 34 | 18 | 52.94% | 0 | 1.83 | 4833 |
 | B5 | 34 | 21 | 61.76% | 0 | 1.33 | 3928 |
-
 | config | total_test_checks | total_workflow_executions | total_executed_steps | total_save_restore_ops | total_elapsed_ms |
 | --- | --- | --- | --- | --- | --- |
-| MR | 178 | 400 | 1778 | 462 | 125.185 |
-| B1 | 1700 | 3400 | 14600 | 0 | 585.913 |
-| B2 | 5728 | 5728 | 13977 | 22912 | 1064.534 |
-| B4 | 4833 | 9666 | 41266 | 9666 | 2592.259 |
-| B5 | 3928 | 3928 | 16819 | 15812 | 1121.823 |
+| MR | 178 | 400 | 1813 | 546 | 103.575 |
+| B1 | 1700 | 3400 | 14600 | 0 | 454.932 |
+| B2 | 5728 | 5728 | 13977 | 22912 | 877.159 |
+| B4 | 4833 | 9666 | 41266 | 9666 | 2133.214 |
+| B5 | 3928 | 3928 | 16819 | 15812 | 915.352 |
 
 B1 chạy golden và target liên tục, thực tế tối đa 50 lượt trên mỗi mutant. B5 chạy một quỹ đạo interrupted E2E có oracle tham chiếu. Số lượt kiểm tra và số lần thực hiện workflow là hai đơn vị khác nhau. Thời gian CSV là một lần đo trong môi trường hiện tại, không dùng để suy ưu thế thời gian từ riêng số lượt.
 
@@ -84,10 +93,9 @@ Sàng lọc dùng đặc tả độc lập. Nhãn witness_check trong manifest v
 | MR_no_MR4 | 34 | 26 | 8 | M05_A;M05_B;M11_A;M11_B;M12_A;M12_B;P02;P05 |
 | MR_no_MR5 | 34 | 33 | 1 | M15_A |
 | B4 | 34 | 18 | 16 | M04_A;M04_B;M05_A;M05_B;M06_A;M06_B;M11_A;M11_B;M12_A;M12_B;M13_B;M15_A;M21_A;P02;P05;P06 |
-
 | comparison | metric | test_method | diff_mean | ci_low | ci_high | p_value_holm | a12 |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| MR vs B1 | kill_rate | exact_mcnemar | 1.0 | 0.8564 | 1.0 | 0.0 | 1.0 |
+| MR vs B1 | kill_rate | exact_mcnemar | 1.0 | 0.8564 | 1.0 | 4.656613e-10 | 1.0 |
 | MR vs B2 | kill_rate | exact_mcnemar | 0.5588 | 0.3657 | 0.7112 | 1.144e-05 | 0.7794 |
 | MR vs B4 | kill_rate | exact_mcnemar | 0.4706 | 0.2844 | 0.6326 | 6.104e-05 | 0.7353 |
 | MR vs B5 | kill_rate | exact_mcnemar | 0.3824 | 0.2067 | 0.5496 | 0.00024414 | 0.6912 |
@@ -126,7 +134,7 @@ make e2
 
 ### Khối B.1 : Khai Báo Imports & Định Vị Gốc Dự Án `PROJECT_ROOT`
 
-#### 1. Trích đoạn code gốc ([`test_e2.py:L1-L27`](../../../tests/test_e2.py#L1-L27))
+#### 1. Trích đoạn code gốc ([`test_e2.py:L1–L27`](../../../tests/test_e2.py#L1-L27))
 
 
 ```python
@@ -169,7 +177,7 @@ PROJECT_ROOT = Path(__file__).resolve().parent.parent
 
 ### Khối B.2 : Kiểm Thử 5 Hàm Thống Kê & Ngoại Lệ Biên (`test_stats_functions_accuracy_and_edge_cases`)
 
-#### 1. Trích đoạn code gốc ([`test_e2.py:L29-L58`](../../../tests/test_e2.py#L29-L58))
+#### 1. Trích đoạn code gốc ([`test_e2.py:L29–L58`](../../../tests/test_e2.py#L29-L58))
 
 
 ```python
@@ -214,7 +222,7 @@ def test_stats_functions_accuracy_and_edge_cases() -> None:
 
 ### Khối B.3 : Cổng Chặn Tất Định & Cô Lập Kiến Trúc `sut/` (`test_no_wall_clock_global_random_or_sut_pollution`)
 
-#### 1. Trích đoạn code gốc ([`test_e2.py:L60-L77`](../../../tests/test_e2.py#L60-L77))
+#### 1. Trích đoạn code gốc ([`test_e2.py:L60–L77`](../../../tests/test_e2.py#L60-L77))
 
 
 ```python
@@ -249,7 +257,7 @@ def test_no_wall_clock_global_random_or_sut_pollution() -> None:
 
 ### Khối B.4 : Kiểm Chứng Bộ Lọc 50 Đầu Vào & Phát Lại Toàn Bộ 34 Bằng Chứng (`test_mutant_pool_and_50_input_equivalent_filter`)
 
-#### 1. Trích đoạn code gốc ([`test_e2.py:L79-L130`](../../../tests/test_e2.py#L79-L130))
+#### 1. Trích đoạn code gốc ([`test_e2.py:L79–L130`](../../../tests/test_e2.py#L79-L130))
 
 
 ```python
@@ -315,7 +323,7 @@ def test_mutant_pool_and_50_input_equivalent_filter(tmp_path: Path) -> None:
 
 ### Khối B.5 : Kiểm Chứng 0 Báo Động Giả & Giới Hạn Ngữ Nghĩa Của `B2` (`test_golden_zero_false_alarms_and_b2_surface_ui_semantics`)
 
-#### 1. Trích đoạn code gốc ([`test_e2.py:L132-L147`](../../../tests/test_e2.py#L132-L147))
+#### 1. Trích đoạn code gốc ([`test_e2.py:L132–L147`](../../../tests/test_e2.py#L132-L147))
 
 
 ```python
@@ -345,7 +353,7 @@ def test_golden_zero_false_alarms_and_b2_surface_ui_semantics() -> None:
 
 ### Khối B.6 : Kiểm Chứng Tính Trực Giao Cắt Bỏ Quan Hệ MR (`test_mr_ablation_orthogonality_on_target_mutants`)
 
-#### 1. Trích đoạn code gốc ([`test_e2.py:L149-L175`](../../../tests/test_e2.py#L149-L175))
+#### 1. Trích đoạn code gốc ([`test_e2.py:L149–L175`](../../../tests/test_e2.py#L149-L175))
 
 
 ```python
@@ -386,7 +394,7 @@ def test_mr_ablation_orthogonality_on_target_mutants() -> None:
 
 ### Khối B.7 : Kiểm Chứng Tích Hợp Đầu-Cuối `run_e2` Lũy Đẳng & Bảo Toàn Dữ Liệu `E1` (`test_run_e2_idempotent_and_preserves_e1_rows`)
 
-#### 1. Trích đoạn code gốc ([`test_e2.py:L177-L241`](../../../tests/test_e2.py#L177-L241))
+#### 1. Trích đoạn code gốc ([`test_e2.py:L177–L241`](../../../tests/test_e2.py#L177-L241))
 
 
 ```python
@@ -486,14 +494,14 @@ def test_e2_docs_have_no_personal_absolute_paths() -> None:
         assert "/Users/" not in text, f"Found /Users/ path in {md_path}"
 ```
 
-Các test dùng tmp_path để kiểm tra thực nghiệm chạy lại và bảo toàn dòng của E khác. Không đồng nhất việc toàn bộ pytest qua với chứng minh mọi đầu vào đều đúng. Các phản ví dụ mới về oracle tồn kho, unauthorized mutation, retry bù commit bị mất và receipt bị đổi ở Restore lần hai được kiểm tra riêng tại tests/test_review_regressions.py.
+Các test dùng tmp_path để kiểm tra thực nghiệm chạy lại và bảo toàn dòng của E khác. Không đồng nhất việc toàn bộ pytest qua với chứng minh mọi đầu vào đều đúng. Các phản ví dụ mới về oracle tồn kho, unauthorized mutation, retry bù commit bị mất và receipt bị đổi ở Restore lần hai được kiểm tra riêng tại tests/test_audit_regressions.py.
 
 ### Khối B.9: Liên Kết Với Các Test Bảo Vệ E2 Bổ Sung Trong Wave 1 & Wave 2
 
 Ngoài 7 hàm trong `tests/test_e2.py`, kết quả E2 còn được khóa chéo bởi 3 bài kiểm toán nâng cao:
 1. **`test_m15_a_uniquely_killed_by_mr5_not_mr1_to_mr4_or_baselines`** ([test_revision_completeness.py](../../../tests/test_revision_completeness.py)): Vét cạn từng điểm cắt chứng minh `M15_A` thực sự nhạy với thứ tự khôi phục thành phần biên (`P` nạp trước `D`), vượt qua toàn bộ `MR1..MR4`, `B1`, `B2`, `B4`, `MR_no_MR5`, và chỉ bị duy nhất `MR5` bắt trúng tại trường lá `personal_info.email`.
 2. **`test_existing_manifest_witnesses_replay_if_present`** ([test_revision_completeness.py](../../../tests/test_revision_completeness.py)): Đọc trực tiếp file `tables/mutants_manifest.csv` đang lưu trên đĩa và gọi `verify_manifest_witnesses(...)` phát lại toàn bộ 34 bằng chứng + kiểm tra 2 mutant tương đương vẫn sống sót.
-Các kiểm tra hiện hành nằm trong tests/test_revision_completeness.py và tests/test_review_regressions.py. Bảng số liệu phải được đối chiếu trực tiếp với CSV hiện tại.
+Các kiểm tra hiện hành nằm trong tests/test_revision_completeness.py và tests/test_audit_regressions.py. Bảng số liệu phải được đối chiếu trực tiếp với CSV hiện tại.
 
 ---
 

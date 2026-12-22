@@ -1,5 +1,15 @@
 # Chương 02: Bộ Sinh Đầu Vào, Điểm Cắt & Schema 17 Cột (`exp/schema.py`, `gen/inputs.py`, `gen/cuts.py`)
 
+## Đồng bộ theo code `426dbca`
+
+Workflow A đi qua thông tin cá nhân, người phụ thuộc có điều kiện, tệp, khai báo rồi nộp. Workflow B đi qua khách/kho, dòng hàng, commit và xác nhận. `op_id` đã có từ bản E1 ngày 08/12/2026. Backend dùng cùng mã để trả giao dịch cũ khi retry. Khối R giữ mã này qua Save/Restore. Mã mặc định sinh từ `session_seq`, trong phạm vi mô hình một phiên.
+
+Trước chuẩn hóa, [`sut/inspection.py`](../../../sut/inspection.py) chụp trạng thái bền vững và kiểm tra hai chiều order–ledger, chủ thể, số tiền, trạng thái xác nhận và tham chiếu ID. ID sai kiểu và danh sách ID null được trả thành diff. [`mr/normalize.py`](../../../mr/normalize.py) giữ ID sai kiểu để comparator JSON phân biệt boolean với số. N3 vẫn gán nhãn ID trong từng quan sát sau lớp kiểm tra này.
+
+MR3 thử user khác trên ba thiết bị original/alt/other và so backend trước/sau. MR4 và hợp đồng IDEMP gọi hai `replay_effect()` liên tiếp rồi so trạng thái trước/sau với tham chiếu. Các checker kiểm tra kết thúc workflow. [`mut/independent_oracle.py`](../../../mut/independent_oracle.py) duyệt cả chuỗi hai và ba cut phân biệt. Oracle dùng đặc tả riêng và cùng một số helper chuẩn hóa/kiểm tra bền vững với MR.
+
+Các số liệu trong bảng được đối chiếu với CSV hiện hành. Các đoạn mã có liên kết khoảng dòng được cập nhật theo nguồn hiện tại.
+
 > E1 kiểm tra trạng thái biên I/D/P/R, so kết quả gián đoạn với liên tục dưới N3, đối chiếu lũy đẳng bằng ba snapshot và đo kích thước trạng thái. MR3 kiểm tra cả backend khi từ chối user khác, MR4 so trước/sau retry. E1 vẫn có 814 dòng và stress 120 vòng vẫn có 106.165 phép kiểm tra, không vi phạm trên bản đúng.
 
 ---
@@ -8,7 +18,7 @@
 
 ### A.1 Khai báo 17 cột & lớp `RunRecord` 
 
-#### 1. Trích đoạn code gốc ([schema.py:L17-L85](../../../exp/schema.py#L17-L85))
+#### 1. Trích đoạn code gốc ([schema.py:L17–L85](../../../exp/schema.py#L17-L85))
 
 
 ```python
@@ -98,7 +108,7 @@ Mọi lượt chạy trong `exp/e1.py` đều phải tạo một `RunRecord(...)
 
 ### A.2 Khởi tạo, kiểm tra header & ghi lũy đẳng `runs.csv` 
 
-#### 1. Trích đoạn code gốc ([schema.py:L87-L153](../../../exp/schema.py#L87-L153))
+#### 1. Trích đoạn code gốc ([schema.py:L87–L153](../../../exp/schema.py#L87-L153))
 
 
 ```python
@@ -224,7 +234,7 @@ def rewrite_runs_csv_for_exp(path: Path, exp_name: str, exp_records: Iterable[Ru
 
 ### A.3 Kiểm chứng chữ ký đóng băng `freeze_hash` & CLI 
 
-#### 1. Trích đoạn code gốc ([schema.py:L180-L271](../../../exp/schema.py#L180-L271))
+#### 1. Trích đoạn code gốc ([schema.py:L180–L271](../../../exp/schema.py#L180-L271))
 
 
 ```python
@@ -328,7 +338,7 @@ Schema runs.csv giữ 17 cột. Các phép chạy lại ghi thay thế theo exp,
 
 ### B.1 Hằng số từ vựng & Hàm sinh tệp đính kèm 1.500 byte 
 
-#### 1. Trích đoạn code gốc ([inputs.py:L9-L31](../../../gen/inputs.py#L9-L31))
+#### 1. Trích đoạn code gốc ([inputs.py:L9–L31](../../../gen/inputs.py#L9-L31))
 
 
 ```python
@@ -370,76 +380,76 @@ Chuỗi 1.500 byte này đóng vai trò dữ liệu tệp đính kèm thô (`raw
 
 ### B.2 Hàm sinh 1 input cho Workflow A (`_generate_workflow_a_input`, ``)
 
-#### 1. Trích đoạn code gốc ([inputs.py:L34-L99](../../../gen/inputs.py#L34-L99))
+#### 1. Trích đoạn code gốc ([inputs.py:L34–L99](../../../gen/inputs.py#L34-L99))
 
 
 ```python
-def _generate_workflow_a_input(rng: random.Random, idx: int, has_dependents: bool) -> dict[str, Any]:
-    """Build a single deterministic input dictionary for Workflow A."""
-    uid_num = rng.randint(1000, 9999)
-    other_uid_num = rng.randint(1000, 9999)
-    while other_uid_num == uid_num:
-        other_uid_num = rng.randint(1000, 9999)
-
-    dev_num = rng.randint(100, 999)
-    alt_dev_num = rng.randint(100, 999)
-    while alt_dev_num == dev_num:
-        alt_dev_num = rng.randint(100, 999)
-    other_dev_num = rng.randint(100, 999)
-
-    first = rng.choice(_FIRST_NAMES)
-    last = rng.choice(_LAST_NAMES)
-    full_name = f"{last} {first}"
-    email = f"{first.lower()}.{last.lower()}.{idx}.{rng.randint(10, 99)}@example.edu"
-    national_id = f"{rng.randint(100000000000, 999999999999)}"
-
-    dependents: list[dict[str, Any]] = []
-    if has_dependents:
-        n_deps = rng.randint(1, 3)
-        for dep_idx in range(n_deps):
-            dep_first = rng.choice(_FIRST_NAMES)
-            relation = rng.choice(_RELATIONS)
-            age = rng.randint(2, 68) if relation != "child" else rng.randint(1, 17)
-            dependents.append(
-                {
-                    "name": f"{last} {dep_first} {dep_idx}",
-                    "relation": relation,
-                    "age": age,
-                }
-            )
-
-    attachment_name = f"dossier_{idx}_{rng.randint(1000, 9999)}.pdf"
-    raw_content = _make_attachment_payload(rng, target_len=1500)
-
-    return {
-        "user_id": f"user_a_{idx}_{uid_num}",
-        "device_id": f"dev_a_{idx}_primary_{dev_num}",
-        "alt_device_id": f"dev_a_{idx}_alt_{alt_dev_num}",
-        "other_user_id": f"user_a_other_{idx}_{other_uid_num}",
-        "other_device_id": f"dev_a_other_{idx}_{other_dev_num}",
-        "has_dependents": has_dependents,
-        "steps": {
-            1: {
-                "full_name": full_name,
-                "email": email,
-                "national_id": national_id,
-                "has_dependents": has_dependents,
-            },
-            2: {
-                "dependents": dependents,
-            },
-            3: {
-                "attachment_name": attachment_name,
-                "raw_content": raw_content,
-            },
-            4: {
-                "declared": True,
-            },
-            5: {
-                "submit": True,
-            },
-        },
-    }
+  34: def _generate_workflow_a_input(rng: random.Random, idx: int, has_dependents: bool) -> dict[str, Any]:
+  35:     """Build a single deterministic input dictionary for Workflow A."""
+  36:     uid_num = rng.randint(1000, 9999)
+  37:     other_uid_num = rng.randint(1000, 9999)
+  38:     while other_uid_num == uid_num:
+  39:         other_uid_num = rng.randint(1000, 9999)
+  40:
+  41:     dev_num = rng.randint(100, 999)
+  42:     alt_dev_num = rng.randint(100, 999)
+  43:     while alt_dev_num == dev_num:
+  44:         alt_dev_num = rng.randint(100, 999)
+  45:     other_dev_num = rng.randint(100, 999)
+  46:
+  47:     first = rng.choice(_FIRST_NAMES)
+  48:     last = rng.choice(_LAST_NAMES)
+  49:     full_name = f"{last} {first}"
+  50:     email = f"{first.lower()}.{last.lower()}.{idx}.{rng.randint(10, 99)}@example.edu"
+  51:     national_id = f"{rng.randint(100000000000, 999999999999)}"
+  52:
+  53:     dependents: list[dict[str, Any]] = []
+  54:     if has_dependents:
+  55:         n_deps = rng.randint(1, 3)
+  56:         for dep_idx in range(n_deps):
+  57:             dep_first = rng.choice(_FIRST_NAMES)
+  58:             relation = rng.choice(_RELATIONS)
+  59:             age = rng.randint(2, 68) if relation != "child" else rng.randint(1, 17)
+  60:             dependents.append(
+  61:                 {
+  62:                     "name": f"{last} {dep_first} {dep_idx}",
+  63:                     "relation": relation,
+  64:                     "age": age,
+  65:                 }
+  66:             )
+  67:
+  68:     attachment_name = f"dossier_{idx}_{rng.randint(1000, 9999)}.pdf"
+  69:     raw_content = _make_attachment_payload(rng, target_len=1500)
+  70:
+  71:     return {
+  72:         "user_id": f"user_a_{idx}_{uid_num}",
+  73:         "device_id": f"dev_a_{idx}_primary_{dev_num}",
+  74:         "alt_device_id": f"dev_a_{idx}_alt_{alt_dev_num}",
+  75:         "other_user_id": f"user_a_other_{idx}_{other_uid_num}",
+  76:         "other_device_id": f"dev_a_other_{idx}_{other_dev_num}",
+  77:         "has_dependents": has_dependents,
+  78:         "steps": {
+  79:             1: {
+  80:                 "full_name": full_name,
+  81:                 "email": email,
+  82:                 "national_id": national_id,
+  83:                 "has_dependents": has_dependents,
+  84:             },
+  85:             2: {
+  86:                 "dependents": dependents,
+  87:             },
+  88:             3: {
+  89:                 "attachment_name": attachment_name,
+  90:                 "raw_content": raw_content,
+  91:             },
+  92:             4: {
+  93:                 "declared": True,
+  94:             },
+  95:             5: {
+  96:                 "submit": True,
+  97:             },
+  98:         },
+  99:     }
 ```
 #### 2. Giải phẫu Cú pháp Python
 
@@ -458,104 +468,104 @@ Với `seed = 20261207`, `inputs[0]` của Workflow A (khi chạy thực tế) c
 
 ### B.3 Hàm sinh 1 input cho Workflow B (`_generate_workflow_b_input`, ``)
 
-#### 1. Trích đoạn code gốc ([inputs.py:L102-L195](../../../gen/inputs.py#L102-L195))
+#### 1. Trích đoạn code gốc ([inputs.py:L102–L195](../../../gen/inputs.py#L102-L195))
 
 
 ```python
-def _generate_workflow_b_input(rng: random.Random, idx: int) -> dict[str, Any]:
-    """Build a single deterministic input dictionary for Workflow B with >=5x headroom."""
-    uid_num = rng.randint(1000, 9999)
-    other_uid_num = rng.randint(1000, 9999)
-    while other_uid_num == uid_num:
-        other_uid_num = rng.randint(1000, 9999)
-
-    dev_num = rng.randint(100, 999)
-    alt_dev_num = rng.randint(100, 999)
-    while alt_dev_num == dev_num:
-        alt_dev_num = rng.randint(100, 999)
-    other_dev_num = rng.randint(100, 999)
-
-    customer_id = f"cust_{idx}_{rng.randint(1000, 9999)}"
-    warehouse_id = f"wh_{idx % 4 + 1}"
-
-    n_catalog = rng.randint(3, 5)
-    catalog_items: list[dict[str, Any]] = []
-    for item_idx in range(n_catalog):
-        unit_price = rng.randint(15, 250)
-        catalog_items.append(
-            {
-                "warehouse_id": warehouse_id,
-                "item_id": f"item_{idx}_{item_idx}_{rng.randint(100, 999)}",
-                "unit_price": unit_price,
-            }
-        )
-
-    n_ordered = rng.randint(1, min(3, n_catalog))
-    chosen_catalog = rng.sample(catalog_items, k=n_ordered)
-    order_items: list[dict[str, Any]] = []
-    qty_by_item: dict[str, int] = {}
-    order_total = 0
-
-    for entry in chosen_catalog:
-        qty = rng.randint(1, 5)
-        item_id = entry["item_id"]
-        unit_price = entry["unit_price"]
-        qty_by_item[item_id] = qty
-        order_total += qty * unit_price
-        order_items.append(
-            {
-                "item_id": item_id,
-                "qty": qty,
-                "unit_price": unit_price,
-            }
-        )
-
-    inventory: list[dict[str, Any]] = []
-    for entry in catalog_items:
-        ordered_qty = qty_by_item.get(entry["item_id"], 0)
-        stock = max(ordered_qty * 5, 10) + rng.randint(5, 40)
-        inventory.append(
-            {
-                "warehouse_id": entry["warehouse_id"],
-                "item_id": entry["item_id"],
-                "stock": stock,
-                "unit_price": entry["unit_price"],
-            }
-        )
-
-    initial_balance = order_total * 5 + rng.randint(100, 1000)
-
-    return {
-        "user_id": f"user_b_{idx}_{uid_num}",
-        "device_id": f"dev_b_{idx}_primary_{dev_num}",
-        "alt_device_id": f"dev_b_{idx}_alt_{alt_dev_num}",
-        "other_user_id": f"user_b_other_{idx}_{other_uid_num}",
-        "other_device_id": f"dev_b_other_{idx}_{other_dev_num}",
-        "seed_state": {
-            "customers": [
-                {
-                    "customer_id": customer_id,
-                    "balance": initial_balance,
-                }
-            ],
-            "inventory": inventory,
-        },
-        "steps": {
-            1: {
-                "customer_id": customer_id,
-                "warehouse_id": warehouse_id,
-            },
-            2: {
-                "items": order_items,
-            },
-            3: {
-                "confirm_payment": True,
-            },
-            4: {
-                "confirmed": True,
-            },
-        },
-    }
+ 102: def _generate_workflow_b_input(rng: random.Random, idx: int) -> dict[str, Any]:
+ 103:     """Build a single deterministic input dictionary for Workflow B with >=5x headroom."""
+ 104:     uid_num = rng.randint(1000, 9999)
+ 105:     other_uid_num = rng.randint(1000, 9999)
+ 106:     while other_uid_num == uid_num:
+ 107:         other_uid_num = rng.randint(1000, 9999)
+ 108:
+ 109:     dev_num = rng.randint(100, 999)
+ 110:     alt_dev_num = rng.randint(100, 999)
+ 111:     while alt_dev_num == dev_num:
+ 112:         alt_dev_num = rng.randint(100, 999)
+ 113:     other_dev_num = rng.randint(100, 999)
+ 114:
+ 115:     customer_id = f"cust_{idx}_{rng.randint(1000, 9999)}"
+ 116:     warehouse_id = f"wh_{idx % 4 + 1}"
+ 117:
+ 118:     n_catalog = rng.randint(3, 5)
+ 119:     catalog_items: list[dict[str, Any]] = []
+ 120:     for item_idx in range(n_catalog):
+ 121:         unit_price = rng.randint(15, 250)
+ 122:         catalog_items.append(
+ 123:             {
+ 124:                 "warehouse_id": warehouse_id,
+ 125:                 "item_id": f"item_{idx}_{item_idx}_{rng.randint(100, 999)}",
+ 126:                 "unit_price": unit_price,
+ 127:             }
+ 128:         )
+ 129:
+ 130:     n_ordered = rng.randint(1, min(3, n_catalog))
+ 131:     chosen_catalog = rng.sample(catalog_items, k=n_ordered)
+ 132:     order_items: list[dict[str, Any]] = []
+ 133:     qty_by_item: dict[str, int] = {}
+ 134:     order_total = 0
+ 135:
+ 136:     for entry in chosen_catalog:
+ 137:         qty = rng.randint(1, 5)
+ 138:         item_id = entry["item_id"]
+ 139:         unit_price = entry["unit_price"]
+ 140:         qty_by_item[item_id] = qty
+ 141:         order_total += qty * unit_price
+ 142:         order_items.append(
+ 143:             {
+ 144:                 "item_id": item_id,
+ 145:                 "qty": qty,
+ 146:                 "unit_price": unit_price,
+ 147:             }
+ 148:         )
+ 149:
+ 150:     inventory: list[dict[str, Any]] = []
+ 151:     for entry in catalog_items:
+ 152:         ordered_qty = qty_by_item.get(entry["item_id"], 0)
+ 153:         stock = max(ordered_qty * 5, 10) + rng.randint(5, 40)
+ 154:         inventory.append(
+ 155:             {
+ 156:                 "warehouse_id": entry["warehouse_id"],
+ 157:                 "item_id": entry["item_id"],
+ 158:                 "stock": stock,
+ 159:                 "unit_price": entry["unit_price"],
+ 160:             }
+ 161:         )
+ 162:
+ 163:     initial_balance = order_total * 5 + rng.randint(100, 1000)
+ 164:
+ 165:     return {
+ 166:         "user_id": f"user_b_{idx}_{uid_num}",
+ 167:         "device_id": f"dev_b_{idx}_primary_{dev_num}",
+ 168:         "alt_device_id": f"dev_b_{idx}_alt_{alt_dev_num}",
+ 169:         "other_user_id": f"user_b_other_{idx}_{other_uid_num}",
+ 170:         "other_device_id": f"dev_b_other_{idx}_{other_dev_num}",
+ 171:         "seed_state": {
+ 172:             "customers": [
+ 173:                 {
+ 174:                     "customer_id": customer_id,
+ 175:                     "balance": initial_balance,
+ 176:                 }
+ 177:             ],
+ 178:             "inventory": inventory,
+ 179:         },
+ 180:         "steps": {
+ 181:             1: {
+ 182:                 "customer_id": customer_id,
+ 183:                 "warehouse_id": warehouse_id,
+ 184:             },
+ 185:             2: {
+ 186:                 "items": order_items,
+ 187:             },
+ 188:             3: {
+ 189:                 "confirm_payment": True,
+ 190:             },
+ 191:             4: {
+ 192:                 "confirmed": True,
+ 193:             },
+ 194:         },
+ 195:     }
 ```
 #### 2. Giải phẫu Cú pháp Python
 
@@ -573,7 +583,7 @@ def _generate_workflow_b_input(rng: random.Random, idx: int) -> dict[str, Any]:
 
 ### B.4 Hàm điều phối `generate_inputs` 
 
-#### 1. Trích đoạn code gốc ([inputs.py:L198-L218](../../../gen/inputs.py#L198-L218))
+#### 1. Trích đoạn code gốc ([inputs.py:L198–L218](../../../gen/inputs.py#L198-L218))
 
 
 ```python
@@ -612,7 +622,7 @@ def generate_inputs(workflow_id: str, n: int, seed: int) -> list[dict[str, Any]]
 
 ### C.1 Định nghĩa các điểm cắt hợp lệ 
 
-#### 1. Trích đoạn code gốc ([cuts.py:L11-L66](../../../gen/cuts.py#L11-L66))
+#### 1. Trích đoạn code gốc ([cuts.py:L11–L78](../../../gen/cuts.py#L11-L78))
 
 
 ```python
@@ -646,10 +656,22 @@ _CUTS_B: tuple[CutPoint, ...] = (
 )
 
 
+def _resolve_has_dependents(input_data: dict[str, Any] | None) -> bool:
+    """Resolve Workflow A branch flag consistently with WorkflowA.run_step(1)."""
+    if input_data is None:
+        return True
+    s1 = get_step_payload(input_data, 1)
+    has_s1 = isinstance(s1, dict) and "has_dependents" in s1
+    s1_val = bool(s1["has_dependents"]) if has_s1 else False
+    if "has_dependents" in input_data and bool(input_data["has_dependents"]) != s1_val:
+        raise ValueError("Inconsistent has_dependents between input_data and steps[1]")
+    return s1_val
+
+
 def get_valid_cuts(workflow_id: str, input_data: dict[str, Any] | None = None) -> list[CutPoint]:
     """Return valid cut points for ``workflow_id`` (filtered by branching if ``input_data`` given)."""
     if workflow_id == "A":
-        if input_data is not None and not input_data.get("has_dependents", True):
+        if input_data is not None and not _resolve_has_dependents(input_data):
             return list(_CUTS_A_NO_DEP)
         return list(_CUTS_A_WITH_DEP)
     if workflow_id == "B":
@@ -660,7 +682,7 @@ def get_valid_cuts(workflow_id: str, input_data: dict[str, Any] | None = None) -
 def steps_for_input(workflow_id: str, input_data: dict[str, Any]) -> list[int]:
     """Return the ordered list of step indices executed in a normal run of ``input_data``."""
     if workflow_id == "A":
-        if input_data.get("has_dependents", True):
+        if _resolve_has_dependents(input_data):
             return [1, 2, 3, 4, 5]
         return [1, 3, 4, 5]
     if workflow_id == "B":
@@ -698,7 +720,7 @@ Với 5 đầu vào của E1 (`base_seed = 20261207`):
 
 ### C.2 Hàm tra payload, chạy tiền tố `execute_prefix_steps` & kiểm khớp YAML 
 
-#### 1. Trích đoạn code gốc ([cuts.py:L68-L127](../../../gen/cuts.py#L68-L127))
+#### 1. Trích đoạn code gốc ([cuts.py:L80–L139](../../../gen/cuts.py#L80-L139))
 
 
 ```python

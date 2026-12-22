@@ -1,5 +1,11 @@
 # Báo cáo Kỹ thuật Chi tiết Thực nghiệm E3 (RQ3): Từ Bài toán Ngân sách Điểm cắt, Mô hình Toán Coupon-Collector & `AUC_norm` đến Giải phẫu 100% Mã nguồn (Bottom-Up)
 
+## Đồng bộ theo code `426dbca`
+
+E2 dùng Exact McNemar theo cặp mutant, RTK chưa phát hiện nhận điểm phạt 301. E3 lấy trung bình theo seed cho từng mutant rồi ghép 34 cặp để kiểm định. Wilcoxon dùng SciPy `method="auto"`, A12 so mọi cặp chéo hai mẫu, bootstrap 5.000 lần lấy mẫu lại mutant. Holm hiệu chỉnh riêng từng họ chỉ số. Tỷ lệ, AUC và RTK được giữ nguyên độ chính xác đến lúc xuất bảng. Pipeline E3 ghi hai golden S2 ở seed đầu, tương ứng hai workflow; các dòng mutant qua 30 seed là đơn vị đánh giá khác với golden.
+
+Các số liệu trong bảng được đối chiếu với CSV hiện hành. Các đoạn mã có liên kết khoảng dòng được cập nhật theo nguồn hiện tại.
+
 > E3 giữ S1/S2 gốc và bổ sung S1/S2_ctrl ghép slot. S2_ctrl giữ đầu vào, MR, số lần ngắt và seed đồng hồ, chỉ đổi cách chọn điểm cắt. Log có 3.062 dòng cho ba cấu hình qua 30 seed và hai golden. Kết quả AUC kiểm soát 30 seed là 0,9757/0,9707 với Holm p=0,0222 và A12=0,5467.
 
 ---
@@ -424,24 +430,24 @@ Liên kết nguồn: [`../gen/schedules.py`](../../gen/schedules.py)
 
 ```python
    1: """Deterministic interruption schedule generators (S1, S2/B3, S2_ctrl, B5)."""
-   2: 
+   2:
    3: from __future__ import annotations
-   4: 
+   4:
    5: from collections import defaultdict
    6: from dataclasses import dataclass
    7: import random
    8: from typing import Any, Sequence
-   9: 
+   9:
   10: from gen.cuts import CutPoint, get_valid_cuts
-  11: 
+  11:
   12: CANONICAL_CUT_CLASSES: tuple[str, ...] = ("start", "middle", "pre-effect", "post-commit")
   13: _CANONICAL_MR_ORDER: tuple[str, ...] = ("MR1", "MR3", "MR4", "MR2", "MR5", "B2")
-  14: 
-  15: 
+  14:
+  15:
   16: @dataclass(frozen=True)
   17: class InterruptionSchedule:
   18:     """Single deterministic test schedule binding an input, relation/oracle, and cut chain."""
-  19: 
+  19:
   20:     schedule_id: str
   21:     strategy: str
   22:     workflow_id: str
@@ -452,8 +458,8 @@ Liên kết nguồn: [`../gen/schedules.py`](../../gen/schedules.py)
   27:     cut_class: str
   28:     n_interrupts: int
   29:     clock_seed: int
-  30: 
-  31: 
+  30:
+  31:
   32: def _ordered_relations(active_mrs: Sequence[str]) -> list[str]:
   33:     known = [mr for mr in _CANONICAL_MR_ORDER if mr in active_mrs]
   34:     extra = [mr for mr in active_mrs if mr not in _CANONICAL_MR_ORDER]
@@ -461,8 +467,8 @@ Liên kết nguồn: [`../gen/schedules.py`](../../gen/schedules.py)
   36:     if not ordered:
   37:         raise ValueError("active_mrs must contain at least one relation or oracle name")
   38:     return ordered
-  39: 
-  40: 
+  39:
+  40:
 ```
 **Giải thích từng dòng :**
 
@@ -506,29 +512,29 @@ Liên kết nguồn: [`../gen/schedules.py`](../../gen/schedules.py)
   52:         return []
   53:     if not inputs:
   54:         raise ValueError("inputs must be non-empty when budget > 0")
-  55: 
+  55:
   56:     rng = random.Random(seed)
   57:     ordered_mrs = _ordered_relations(active_mrs)
   58:     schedules: list[InterruptionSchedule] = []
   59:     mr2_counter = 0
   60:     sweep = 0
-  61: 
+  61:
   62:     while len(schedules) < budget:
   63:         for inp_idx, inp in enumerate(inputs):
   64:             valid_cuts = get_valid_cuts(workflow_id, inp)
   65:             cuts_by_class: dict[str, list[CutPoint]] = defaultdict(list)
   66:             for cp in valid_cuts:
   67:                 cuts_by_class[cp.cut_class].append(cp)
-  68: 
+  68:
   69:             for mr_name in ordered_mrs:
   70:                 for cls_name in CANONICAL_CUT_CLASSES:
   71:                     class_cuts = cuts_by_class.get(cls_name)
   72:                     if not class_cuts:
   73:                         continue
-  74: 
+  74:
   75:                     primary_cp = rng.choice(class_cuts)
   76:                     clock_seed = rng.randint(1, 1_000_000)
-  77: 
+  77:
   78:                     if mr_name == "MR2":
   79:                         other_cuts = [c for c in valid_cuts if c.cut_k != primary_cp.cut_k]
   80:                         desired_len = 2 if (mr2_counter % 2 == 0) else 3
@@ -547,7 +553,7 @@ Liên kết nguồn: [`../gen/schedules.py`](../../gen/schedules.py)
   93:                         cut_chain = (primary_cp.cut_k,)
   94:                         cut_class = primary_cp.cut_class
   95:                         n_interrupts = 1
-  96: 
+  96:
   97:                     schedules.append(
   98:                         InterruptionSchedule(
   99:                             schedule_id=f"s1_{workflow_id}_{mr_name.lower()}_s{sweep}_r{len(schedules):03d}_in{inp_idx}",
@@ -565,9 +571,9 @@ Liên kết nguồn: [`../gen/schedules.py`](../../gen/schedules.py)
  111:                     if len(schedules) >= budget:
  112:                         return schedules
  113:         sweep += 1
- 114: 
+ 114:
  115:     return schedules
- 116: 
+ 116:
 ```
 **Giải thích từng dòng :**
 
@@ -594,7 +600,7 @@ Liên kết nguồn: [`../gen/schedules.py`](../../gen/schedules.py)
 
 
 ```python
- 117: 
+ 117:
  118: def generate_s2_schedules(
  119:     workflow_id: str,
  120:     inputs: list[dict[str, Any]],
@@ -609,15 +615,15 @@ Liên kết nguồn: [`../gen/schedules.py`](../../gen/schedules.py)
  129:         return []
  130:     if not inputs:
  131:         raise ValueError("inputs must be non-empty when budget > 0")
- 132: 
+ 132:
  133:     single_cut_mrs = [m for m in ("MR1", "MR3", "MR4", "MR5") if m in active_mrs]
  134:     has_mr2 = "MR2" in active_mrs
  135:     if not single_cut_mrs and not has_mr2:
  136:         raise ValueError("active_mrs must contain at least one of MR1, MR2, MR3, MR4, MR5")
- 137: 
+ 137:
  138:     rng = random.Random(seed)
  139:     schedules: list[InterruptionSchedule] = []
- 140: 
+ 140:
  141:     for r in range(budget):
  142:         inp_idx = rng.randrange(len(inputs))
  143:         inp = inputs[inp_idx]
@@ -629,7 +635,7 @@ Liên kết nguồn: [`../gen/schedules.py`](../../gen/schedules.py)
  149:         else:
  150:             n_int = rng.randint(2, 3)
  151:         clock_seed = rng.randint(1, 1_000_000)
- 152: 
+ 152:
  153:         if n_int == 1:
  154:             cp = rng.choice(valid_cuts)
  155:             mr_name = rng.choice(single_cut_mrs)
@@ -640,7 +646,7 @@ Liên kết nguồn: [`../gen/schedules.py`](../../gen/schedules.py)
  160:             chosen = sorted((rng.choice(valid_cuts) for _ in range(n_int)), key=lambda c: c.cut_k)
  161:             cut_chain = tuple(c.cut_k for c in chosen)
  162:             cut_class = "+".join(c.cut_class for c in chosen)
- 163: 
+ 163:
  164:         schedules.append(
  165:             InterruptionSchedule(
  166:                 schedule_id=f"s2_{workflow_id}_{mr_name.lower()}_sd{seed}_r{r:03d}_in{inp_idx}",
@@ -655,10 +661,10 @@ Liên kết nguồn: [`../gen/schedules.py`](../../gen/schedules.py)
  175:                 clock_seed=clock_seed,
  176:             )
  177:         )
- 178: 
+ 178:
  179:     return schedules
- 180: 
- 181: 
+ 180:
+ 181:
  182: def generate_s2_controlled_schedules(
  183:     workflow_id: str,
  184:     inputs: list[dict[str, Any]],
@@ -667,7 +673,7 @@ Liên kết nguồn: [`../gen/schedules.py`](../../gen/schedules.py)
  187:     active_mrs: Sequence[str] = ("MR1", "MR2", "MR3", "MR4", "MR5"),
  188: ) -> list[InterruptionSchedule]:
  189:     """Generate controlled random-cut schedules (S2_ctrl) paired 1-to-1 with S1.
- 190: 
+ 190:
  191:     Every slot matches S1 identically on input, MR relation, distinct interruption
  192:     count, and clock_seed; ONLY cut-point selection changes from class-stratified
  193:     round-robin to uniform random sampling without replacement.
@@ -681,7 +687,7 @@ Liên kết nguồn: [`../gen/schedules.py`](../../gen/schedules.py)
  201:     )
  202:     cut_rng = random.Random(seed + 700_003)
  203:     controlled: list[InterruptionSchedule] = []
- 204: 
+ 204:
  205:     for r, s1_sc in enumerate(s1_scheds):
  206:         valid_cuts = get_valid_cuts(workflow_id, s1_sc.input_data)
  207:         if s1_sc.mr_name == "MR2":
@@ -693,7 +699,7 @@ Liên kết nguồn: [`../gen/schedules.py`](../../gen/schedules.py)
  213:             cp = cut_rng.choice(valid_cuts)
  214:             cut_chain = (cp.cut_k,)
  215:             cut_class = cp.cut_class
- 216: 
+ 216:
  217:         controlled.append(
  218:             InterruptionSchedule(
  219:                 schedule_id=f"s2ctrl_{workflow_id}_{s1_sc.mr_name.lower()}_sd{seed}_r{r:03d}_in{s1_sc.input_idx}",
@@ -708,10 +714,10 @@ Liên kết nguồn: [`../gen/schedules.py`](../../gen/schedules.py)
  228:                 clock_seed=s1_sc.clock_seed,
  229:             )
  230:         )
- 231: 
+ 231:
  232:     return controlled
- 233: 
- 234: 
+ 233:
+ 234:
  235: def generate_b5_schedules(
  236:     workflow_id: str,
  237:     inputs: list[dict[str, Any]],
@@ -725,7 +731,7 @@ Liên kết nguồn: [`../gen/schedules.py`](../../gen/schedules.py)
  245:         return []
  246:     if not inputs:
  247:         raise ValueError("inputs must be non-empty when budget > 0")
- 248: 
+ 248:
  249:     rng = random.Random(seed)
  250:     schedules: list[InterruptionSchedule] = []
  251:     for r in range(budget):
@@ -767,7 +773,7 @@ Liên kết nguồn: [`../gen/__init__.py`](../../gen/__init__.py)
 
 ```python
    1: """Deterministic input, cut-point, and interruption schedule generators."""
-   2: 
+   2:
    3: from gen.cuts import (
    4:     CutPoint,
    5:     execute_prefix_steps,
@@ -784,7 +790,7 @@ Liên kết nguồn: [`../gen/__init__.py`](../../gen/__init__.py)
   16:     generate_s1_schedules,
   17:     generate_s2_schedules,
   18: )
-  19: 
+  19:
   20: __all__ = [
   21:     "CANONICAL_CUT_CLASSES",
   22:     "CutPoint",
@@ -827,18 +833,18 @@ Liên kết nguồn: [`../exp/plots.py`](../../exp/plots.py) *(Lưu ý: File `ex
 
 ```python
    1: """Headless Matplotlib plotting helpers for P0 experiments (PDF + PNG export)."""
-   2: 
+   2:
    3: from __future__ import annotations
-   4: 
+   4:
    5: from pathlib import Path
    6: from typing import Any, Sequence
-   7: 
+   7:
    8: import matplotlib
-   9: 
+   9:
   10: matplotlib.use("Agg")
   11: import matplotlib.pyplot as plt
   12: import numpy as np
-  13: 
+  13:
 ```
 **Giải thích từng dòng :**
 
@@ -852,8 +858,8 @@ Liên kết nguồn: [`../exp/plots.py`](../../exp/plots.py) *(Lưu ý: File `ex
 
 ```python
  112:     return out_pdf, out_png
- 113: 
- 114: 
+ 113:
+ 114:
  115: def plot_e3_kill_curve(
  116:     summary_rows: list[dict[str, Any]],
  117:     seed_curves: dict[str, list[list[float]]],
@@ -866,17 +872,17 @@ Liên kết nguồn: [`../exp/plots.py`](../../exp/plots.py) *(Lưu ý: File `ex
  124:         out_png = out_pdf.with_suffix(".png")
  125:     out_pdf.parent.mkdir(parents=True, exist_ok=True)
  126:     out_png.parent.mkdir(parents=True, exist_ok=True)
- 127: 
+ 127:
  128:     cp_list = [int(c) for c in checkpoints]
  129:     xs = [0, *cp_list]
- 130: 
+ 130:
  131:     fig, ax = plt.subplots(figsize=(8.6, 4.5))
  132:     styles: dict[str, tuple[str, str, str, str, tuple[int, int]]] = {
  133:         "S1": ("S1 Stratified", "#1f77b4", "-", "o", (0, 8)),
  134:         "S2_ctrl": ("S2_ctrl (Controlled Random)", "#2ca02c", "-.", "^", (0, -22)),
  135:         "S2": ("S2 / B3 Random Cut", "#d62728", "--", "s", (0, -14)),
  136:     }
- 137: 
+ 137:
  138:     for row in summary_rows:
  139:         strat = str(row["strategy"])
  140:         name_prefix, color, linestyle, marker, text_offset = styles.get(
@@ -889,7 +895,7 @@ Liên kết nguồn: [`../exp/plots.py`](../../exp/plots.py) *(Lưu ý: File `ex
  147:             mins = [min(c[i] for c in curves) for i in range(len(xs))]
  148:             maxs = [max(c[i] for c in curves) for i in range(len(xs))]
  149:             ax.fill_between(xs, mins, maxs, color=color, alpha=0.16)
- 150: 
+ 150:
  151:         label = f"{name_prefix} (AUC = {float(row['auc_norm']):.4f})"
  152:         ax.plot(
  153:             xs,
@@ -901,7 +907,7 @@ Liên kết nguồn: [`../exp/plots.py`](../../exp/plots.py) *(Lưu ý: File `ex
  159:             markersize=6.0,
  160:             label=label,
  161:         )
- 162: 
+ 162:
  163:         for idx, c in enumerate(cp_list, start=1):
  164:             if c in (10, 25) and strat in ("S1", "S2"):
  165:                 ax.annotate(
@@ -914,7 +920,7 @@ Liên kết nguồn: [`../exp/plots.py`](../../exp/plots.py) *(Lưu ý: File `ex
  172:                     color=color,
  173:                     fontweight="bold",
  174:                 )
- 175: 
+ 175:
  176:     ax.set_xlim(0, max(xs) + 8)
  177:     ax.set_ylim(0.0, 1.08)
  178:     ax.set_xticks(xs)
@@ -954,7 +960,7 @@ Liên kết nguồn: [`../exp/plots.py`](../../exp/plots.py) *(Lưu ý: File `ex
 ---
 ### 5.3. Tầng 3 (Đỉnh 1) — Nhạc trưởng Thực nghiệm E3: 5 Seeds Đóng băng & 30 Seeds Độ nhạy (`exp/e3.py`)
 
-#### File 4: `exp/e3.py` (1143 dòng)
+#### File 4: `exp/e3.py` (1153 dòng)
 
 Liên kết nguồn: [`../exp/e3.py`](../../exp/e3.py)
 
@@ -967,18 +973,18 @@ Liên kết nguồn: [`../exp/e3.py`](../../exp/e3.py)
 
 ```python
    1: """Experiment E3 (RQ3): Cut-point selection strategy (S1 stratified vs. S2 / B3 random cut)."""
-   2: 
+   2:
    3: from __future__ import annotations
-   4: 
+   4:
    5: import argparse
    6: import csv
    7: from pathlib import Path
    8: import statistics
    9: import time
   10: from typing import Any, Sequence
-  11: 
+  11:
   12: import yaml
-  13: 
+  13:
   14: from base.baselines import execute_mr_schedule
   15: from exp.plots import plot_e3_kill_curve
   16: from exp.schema import RunRecord, rewrite_runs_csv_for_exp
@@ -999,17 +1005,17 @@ Liên kết nguồn: [`../exp/e3.py`](../../exp/e3.py)
   31:     generate_s2_schedules,
   32: )
   33: from mut.filter import screen_all_mutants
-  34: 
+  34:
   35: E3_STRATEGIES: tuple[tuple[str, str], ...] = (
   36:     ("S1", "MR"),
   37:     ("S2", "B3"),
   38: )
-  39: 
+  39:
   40: E3_CTRL_STRATEGIES: tuple[tuple[str, str], ...] = (
   41:     ("S1", "MR"),
   42:     ("S2_ctrl", "B3_ctrl"),
   43: )
-  44: 
+  44:
   45: E3_COST_COLUMNS: tuple[str, ...] = (
   46:     "strategy",
   47:     "config_label",
@@ -1028,7 +1034,7 @@ Liên kết nguồn: [`../exp/e3.py`](../../exp/e3.py)
   60:     "mean_save_restore_per_check",
   61:     "mean_rtk_censored",
   62: )
-  63: 
+  63:
   64: E3_BY_MUTANT_COLUMNS: tuple[str, ...] = (
   65:     "mutant_id",
   66:     "operator_id",
@@ -1046,7 +1052,7 @@ Liên kết nguồn: [`../exp/e3.py`](../../exp/e3.py)
   78:     "min_runs_to_kill",
   79:     "max_runs_to_kill",
   80: )
-  81: 
+  81:
   82: E3_SUMMARY_COLUMNS: tuple[str, ...] = (
   83:     "strategy",
   84:     "config_label",
@@ -1063,7 +1069,7 @@ Liên kết nguồn: [`../exp/e3.py`](../../exp/e3.py)
   95:     "mean_mutant_rtk",
   96:     "pooled_median_rtk",
   97: )
-  98: 
+  98:
   99: E3_SENS_BY_SEED_COLUMNS: tuple[str, ...] = (
  100:     "seed",
  101:     "strategy",
@@ -1078,7 +1084,7 @@ Liên kết nguồn: [`../exp/e3.py`](../../exp/e3.py)
  110:     "median_rtk",
  111:     "mean_rtk",
  112: )
- 113: 
+ 113:
  114: E3_SENS_SUMMARY_COLUMNS: tuple[str, ...] = (
  115:     "strategy",
  116:     "config_label",
@@ -1102,7 +1108,7 @@ Liên kết nguồn: [`../exp/e3.py`](../../exp/e3.py)
  134:     "seed_auc_ties",
  135:     "seed_auc_losses",
  136: )
- 137: 
+ 137:
  138: E3_STATS_COLUMNS: tuple[str, ...] = (
  139:     "comparison",
  140:     "metric",
@@ -1127,7 +1133,7 @@ Liên kết nguồn: [`../exp/e3.py`](../../exp/e3.py)
  159:     "meets_trend_threshold",
  160:     "significant_005",
  161: )
- 162: 
+ 162:
 ```
 
 Luồng chính giữ kết quả S1/S2 gốc và thêm S1/S2_ctrl có kiểm soát cho năm và 30 seed. `ctrl_record` được ghi nếu là S2_ctrl hoặc seed chưa thuộc tập chính thức, tránh ghi trùng S1/S2 của năm seed đầu. Log hiện có 3.062 dòng E3, gồm 1.020 dòng mỗi cấu hình MR/B3/B3_ctrl và hai dòng golden. AUC 30 seed của S1/S2_ctrl là 0,9757/0,9707, Holm p=0,0222, A12=0,5467, thể hiện mức tăng nhỏ.
@@ -1138,7 +1144,7 @@ Luồng chính giữ kết quả S1/S2 gốc và thêm S1/S2_ctrl có kiểm so�
 
 
 ```python
- 163: 
+ 163:
  164: def _load_config(config_path: Path) -> dict[str, Any]:
  165:     if not config_path.exists():
  166:         raise FileNotFoundError(f"Config file not found: {config_path}")
@@ -1147,16 +1153,16 @@ Luồng chính giữ kết quả S1/S2 gốc và thêm S1/S2_ctrl có kiểm so�
  169:     if not isinstance(data, dict):
  170:         raise ValueError(f"Invalid YAML structure in {config_path}")
  171:     return data
- 172: 
- 173: 
+ 172:
+ 173:
  174: def _write_csv(path: Path, columns: tuple[str, ...], rows: list[list[Any]]) -> None:
  175:     path.parent.mkdir(parents=True, exist_ok=True)
  176:     with path.open("w", newline="", encoding="utf-8") as handle:
  177:         writer = csv.writer(handle)
  178:         writer.writerow(columns)
  179:         writer.writerows(rows)
- 180: 
- 181: 
+ 180:
+ 181:
  182: def compute_normalized_auc(
  183:     kill_rates: Sequence[float],
  184:     checkpoints: Sequence[int],
@@ -1167,7 +1173,7 @@ Luồng chính giữ kết quả S1/S2 gốc và thêm S1/S2_ctrl có kiểm so�
  189:         raise ValueError("kill_rates and checkpoints must be non-empty and equal length")
  190:     if budget <= 0 or int(checkpoints[-1]) != budget:
  191:         raise ValueError(f"Final checkpoint must equal positive budget={budget}, got {checkpoints!r}")
- 192: 
+ 192:
  193:     xs = [0, *[int(c) for c in checkpoints]]
  194:     ys = [0.0, *[float(v) for v in kill_rates]]
  195:     for idx in range(len(xs) - 1):
@@ -1175,14 +1181,14 @@ Luồng chính giữ kết quả S1/S2 gốc và thêm S1/S2_ctrl có kiểm so�
  197:             raise ValueError(f"checkpoints must be strictly increasing: {checkpoints!r}")
  198:         if not (0.0 <= ys[idx + 1] <= 1.0):
  199:             raise ValueError(f"kill_rate must be in [0, 1], got {ys[idx + 1]!r}")
- 200: 
+ 200:
  201:     area = sum(0.5 * (ys[i] + ys[i + 1]) * (xs[i + 1] - xs[i]) for i in range(len(xs) - 1))
  202:     auc = area / float(budget)
  203:     if not (0.0 <= auc <= 1.0):
  204:         raise AssertionError(f"AUC out of [0, 1]: {auc}")
  205:     return auc
- 206: 
- 207: 
+ 206:
+ 207:
 ```
 **Giải thích từng dòng :**
 
@@ -1251,7 +1257,7 @@ Luồng chính giữ kết quả S1/S2 gốc và thêm S1/S2_ctrl có kiểm so�
  252:             "restore_ops": 0.0,
  253:             "elapsed_ms": elapsed_ms,
  254:         }
- 255: 
+ 255:
  256:     for run_idx, sched in enumerate(schedules, start=1):
  257:         res = execute_mr_schedule(
  258:             sched,
@@ -1292,7 +1298,7 @@ Luồng chính giữ kết quả S1/S2 gốc và thêm S1/S2_ctrl có kiểm so�
  293:                 "restore_ops": float(tot_restores),
  294:                 "elapsed_ms": elapsed_ms,
  295:             }
- 296: 
+ 296:
  297:     elapsed_ms = (time.perf_counter() - t0) * 1000.0
  298:     last_sched = schedules[-1]
  299:     rec = RunRecord(
@@ -1322,8 +1328,8 @@ Luồng chính giữ kết quả S1/S2 gốc và thêm S1/S2_ctrl có kiểm so�
  323:         "restore_ops": float(tot_restores),
  324:         "elapsed_ms": elapsed_ms,
  325:     }
- 326: 
- 327: 
+ 326:
+ 327:
  328: def _run_schedules_until_kill(
  329:     schedules: Sequence[InterruptionSchedule],
  330:     config_label: str,
@@ -1349,12 +1355,12 @@ Luồng chính giữ kết quả S1/S2 gốc và thêm S1/S2_ctrl có kiểm so�
  350:         session_factory=session_factory,
  351:     )
  352:     return k, rtk, rec
- 353: 
- 354: 
+ 353:
+ 354:
 ```
 ##### Phần 4D — Tổng hợp Đường cong theo Từng Mutant & Toàn Tập `_aggregate_by_mutant_and_summary` 
 
-[Nguồn hiện hành exp/e3.py L355–L461](../../exp/e3.py#L355-L461)
+[Nguồn hiện hành exp/e3.py L355–L469](../../exp/e3.py#L355-L469)
 
 
 ```python
@@ -1373,316 +1379,325 @@ Luồng chính giữ kết quả S1/S2 gốc và thêm S1/S2_ctrl có kiểm so�
  367:         mid = spec.mutant_id
  368:         for strat, _ in strategies:
  369:             seed_pairs = outcomes[strat][mid]
- 370:             cp_rates: list[float] = []
+ 370:             cp_rates_raw: list[float] = []
  371:             for cp in checkpoints:
  372:                 rate = sum(1.0 for k, r in seed_pairs if k == 1 and 1 <= r <= cp) / float(n_seeds)
- 373:                 cp_rates.append(round(rate, 4))
- 374: 
- 375:             for idx in range(len(cp_rates) - 1):
- 376:                 if cp_rates[idx] > cp_rates[idx + 1]:
+ 373:                 cp_rates_raw.append(rate)
+ 374:
+ 375:             for idx in range(len(cp_rates_raw) - 1):
+ 376:                 if cp_rates_raw[idx] > cp_rates_raw[idx + 1]:
  377:                     raise AssertionError(
- 378:                         f"Non-monotonic kill curve for {mid} ({strat}): {cp_rates}"
+ 378:                         f"Non-monotonic kill curve for {mid} ({strat}): {cp_rates_raw}"
  379:                     )
- 380: 
- 381:             auc_val = round(compute_normalized_auc(cp_rates, checkpoints, budget), 6)
+ 380:
+ 381:             auc_raw = compute_normalized_auc(cp_rates_raw, checkpoints, budget)
  382:             censored_rtks = [r if k == 1 else budget + 1 for k, r in seed_pairs]
- 383: 
- 384:             row = {
- 385:                 "mutant_id": mid,
- 386:                 "operator_id": spec.operator_id,
- 387:                 "workflow": spec.workflow,
- 388:                 "fault_class": spec.fault_class,
- 389:                 "strategy": strat,
- 390:                 "kr_10": cp_rates[0],
- 391:                 "kr_25": cp_rates[1],
- 392:                 "kr_50": cp_rates[2],
- 393:                 "kr_100": cp_rates[3],
- 394:                 "kr_300": cp_rates[4],
- 395:                 "auc_norm": auc_val,
- 396:                 "median_runs_to_kill": round(float(statistics.median(censored_rtks)), 2),
- 397:                 "mean_runs_to_kill": round(float(statistics.mean(censored_rtks)), 2),
- 398:                 "min_runs_to_kill": int(min(censored_rtks)),
- 399:                 "max_runs_to_kill": int(max(censored_rtks)),
- 400:             }
- 401:             by_mutant_rows.append(row)
- 402:             by_mutant_lookup[(strat, mid)] = row
- 403: 
- 404:     summary_rows: list[dict[str, Any]] = []
- 405:     seed_curves: dict[str, list[list[float]]] = {}
- 406:     n_valid = len(valid_mutants)
- 407: 
- 408:     for strat, cfg_label in strategies:
- 409:         strat_rows = [by_mutant_lookup[(strat, m.mutant_id)] for m in valid_mutants]
- 410:         mean_cp_rates = [
- 411:             round(float(statistics.mean(r[f"kr_{cp}"] for r in strat_rows)), 4)
- 412:             for cp in checkpoints
- 413:         ]
- 414:         for idx in range(len(mean_cp_rates) - 1):
- 415:             if mean_cp_rates[idx] > mean_cp_rates[idx + 1]:
- 416:                 raise AssertionError(f"Non-monotonic aggregate curve for {strat}: {mean_cp_rates}")
- 417: 
- 418:         auc_agg = round(compute_normalized_auc(mean_cp_rates, checkpoints, budget), 4)
- 419:         pooled_rtks = [
- 420:             (r if k == 1 else budget + 1)
- 421:             for m in valid_mutants
- 422:             for k, r in outcomes[strat][m.mutant_id]
- 423:         ]
- 424: 
- 425:         summary_rows.append(
- 426:             {
- 427:                 "strategy": strat,
- 428:                 "config_label": cfg_label,
- 429:                 "n_mutants": n_valid,
- 430:                 "n_seeds": n_seeds,
- 431:                 "budget": budget,
- 432:                 "kr_10": mean_cp_rates[0],
- 433:                 "kr_25": mean_cp_rates[1],
- 434:                 "kr_50": mean_cp_rates[2],
- 435:                 "kr_100": mean_cp_rates[3],
- 436:                 "kr_300": mean_cp_rates[4],
- 437:                 "auc_norm": auc_agg,
- 438:                 "median_mutant_rtk": round(float(statistics.median(r["median_runs_to_kill"] for r in strat_rows)), 2),
- 439:                 "mean_mutant_rtk": round(float(statistics.mean(r["mean_runs_to_kill"] for r in strat_rows)), 2),
- 440:                 "pooled_median_rtk": round(float(statistics.median(pooled_rtks)), 2),
- 441:             }
- 442:         )
- 443: 
- 444:         per_seed_list: list[list[float]] = []
- 445:         for s_idx in range(n_seeds):
- 446:             curve = [
- 447:                 sum(
- 448:                     1.0
- 449:                     for m in valid_mutants
- 450:                     if outcomes[strat][m.mutant_id][s_idx][0] == 1
- 451:                     and 1 <= outcomes[strat][m.mutant_id][s_idx][1] <= cp
- 452:                 )
- 453:                 / float(n_valid)
- 454:                 for cp in checkpoints
- 455:             ]
- 456:             per_seed_list.append(curve)
- 457:         seed_curves[strat] = per_seed_list
- 458: 
- 459:     return by_mutant_rows, by_mutant_lookup, summary_rows, seed_curves
- 460: 
- 461: 
+ 383:             mean_rtk_raw = float(statistics.mean(censored_rtks))
+ 384:
+ 385:             row = {
+ 386:                 "mutant_id": mid,
+ 387:                 "operator_id": spec.operator_id,
+ 388:                 "workflow": spec.workflow,
+ 389:                 "fault_class": spec.fault_class,
+ 390:                 "strategy": strat,
+ 391:                 "kr_10": round(cp_rates_raw[0], 4),
+ 392:                 "kr_25": round(cp_rates_raw[1], 4),
+ 393:                 "kr_50": round(cp_rates_raw[2], 4),
+ 394:                 "kr_100": round(cp_rates_raw[3], 4),
+ 395:                 "kr_300": round(cp_rates_raw[4], 4),
+ 396:                 "auc_norm": round(auc_raw, 6),
+ 397:                 "median_runs_to_kill": round(float(statistics.median(censored_rtks)), 2),
+ 398:                 "mean_runs_to_kill": round(mean_rtk_raw, 2),
+ 399:                 "min_runs_to_kill": int(min(censored_rtks)),
+ 400:                 "max_runs_to_kill": int(max(censored_rtks)),
+ 401:                 "_kr_raw": dict(zip(checkpoints, cp_rates_raw)),
+ 402:                 "_auc_raw": auc_raw,
+ 403:                 "_mean_rtk_raw": mean_rtk_raw,
+ 404:             }
+ 405:             by_mutant_rows.append(row)
+ 406:             by_mutant_lookup[(strat, mid)] = row
+ 407:
+ 408:     summary_rows: list[dict[str, Any]] = []
+ 409:     seed_curves: dict[str, list[list[float]]] = {}
+ 410:     n_valid = len(valid_mutants)
+ 411:
+ 412:     for strat, cfg_label in strategies:
+ 413:         strat_rows = [by_mutant_lookup[(strat, m.mutant_id)] for m in valid_mutants]
+ 414:         mean_cp_rates_raw = [
+ 415:             float(statistics.mean(r["_kr_raw"][cp] for r in strat_rows))
+ 416:             for cp in checkpoints
+ 417:         ]
+ 418:         for idx in range(len(mean_cp_rates_raw) - 1):
+ 419:             if mean_cp_rates_raw[idx] > mean_cp_rates_raw[idx + 1]:
+ 420:                 raise AssertionError(f"Non-monotonic aggregate curve for {strat}: {mean_cp_rates_raw}")
+ 421:
+ 422:         auc_agg = round(compute_normalized_auc(mean_cp_rates_raw, checkpoints, budget), 4)
+ 423:         pooled_rtks = [
+ 424:             (r if k == 1 else budget + 1)
+ 425:             for m in valid_mutants
+ 426:             for k, r in outcomes[strat][m.mutant_id]
+ 427:         ]
+ 428:
+ 429:         summary_rows.append(
+ 430:             {
+ 431:                 "strategy": strat,
+ 432:                 "config_label": cfg_label,
+ 433:                 "n_mutants": n_valid,
+ 434:                 "n_seeds": n_seeds,
+ 435:                 "budget": budget,
+ 436:                 "kr_10": round(mean_cp_rates_raw[0], 4),
+ 437:                 "kr_25": round(mean_cp_rates_raw[1], 4),
+ 438:                 "kr_50": round(mean_cp_rates_raw[2], 4),
+ 439:                 "kr_100": round(mean_cp_rates_raw[3], 4),
+ 440:                 "kr_300": round(mean_cp_rates_raw[4], 4),
+ 441:                 "auc_norm": auc_agg,
+ 442:                 "median_mutant_rtk": round(float(statistics.median(r["median_runs_to_kill"] for r in strat_rows)), 2),
+ 443:                 "mean_mutant_rtk": round(float(statistics.mean(pooled_rtks)), 2),
+ 444:                 "pooled_median_rtk": round(float(statistics.median(pooled_rtks)), 2),
+ 445:             }
+ 446:         )
+ 447:
+ 448:         per_seed_list: list[list[float]] = []
+ 449:         for s_idx in range(n_seeds):
+ 450:             curve = [
+ 451:                 sum(
+ 452:                     1.0
+ 453:                     for m in valid_mutants
+ 454:                     if outcomes[strat][m.mutant_id][s_idx][0] == 1
+ 455:                     and 1 <= outcomes[strat][m.mutant_id][s_idx][1] <= cp
+ 456:                 )
+ 457:                 / float(n_valid)
+ 458:                 for cp in checkpoints
+ 459:             ]
+ 460:             per_seed_list.append(curve)
+ 461:         seed_curves[strat] = per_seed_list
+ 462:
+ 463:     return by_mutant_rows, by_mutant_lookup, summary_rows, seed_curves
+ 464:
+ 465:
+ 466: def _format_p(p: float) -> float:
+ 467:     return round(p, 8) if (p == 0.0 or p >= 1e-6) else float(f"{p:.6e}")
+ 468:
+ 469:
 ```
 
 Tầng thứ nhất tổng hợp tỷ lệ phát hiện và RTK của từng mutant qua các seed. Tầng thứ hai tổng hợp đường cong theo mutant. Tầng thứ ba tạo đường cong theo từng seed để đo độ phân tán. AUC là diện tích hình thang từ (0,0) đến ngân sách 300, không phải tích phân chính xác trên từng thời điểm phát hiện.
 
 ##### Phần 4E — Kiểm định Thống kê Cặp Chống *p-hacking* `_compute_e3_stats` 
 
-[Nguồn hiện hành exp/e3.py L462–L578](../../exp/e3.py#L462-L578)
+[Nguồn hiện hành exp/e3.py L470–L586](../../exp/e3.py#L470-L586)
 
 
 ```python
- 462: def _compute_e3_stats(
- 463:     valid_mutants: Sequence[Any],
- 464:     by_mutant_lookup: dict[tuple[str, str], dict[str, Any]],
- 465:     a12_threshold: float,
- 466:     a12_trend_threshold: float,
- 467:     s1_key: str = "S1",
- 468:     s2_key: str = "S2",
- 469:     comparison_label: str = "S1 vs S2",
- 470:     include_checkpoints: bool = False,
- 471:     boot_seed: int = 20261207,
- 472: ) -> list[dict[str, Any]]:
- 473:     """Compute paired Wilcoxon, A12, paired bootstrap 95% CI, and Holm-adjusted p-values."""
- 474:     n_valid = len(valid_mutants)
- 475:     metrics: list[tuple[str, list[float], list[float], bool]] = []
- 476:     if include_checkpoints:
- 477:         for cp in (10, 25, 50, 100):
- 478:             metrics.append(
- 479:                 (
- 480:                     f"kill_rate_{cp}",
- 481:                     [float(by_mutant_lookup[(s1_key, m.mutant_id)][f"kr_{cp}"]) for m in valid_mutants],
- 482:                     [float(by_mutant_lookup[(s2_key, m.mutant_id)][f"kr_{cp}"]) for m in valid_mutants],
- 483:                     False,
- 484:                 )
- 485:             )
- 486:     metrics.extend(
- 487:         [
- 488:             (
- 489:                 "kill_rate_300",
- 490:                 [float(by_mutant_lookup[(s1_key, m.mutant_id)]["kr_300"]) for m in valid_mutants],
- 491:                 [float(by_mutant_lookup[(s2_key, m.mutant_id)]["kr_300"]) for m in valid_mutants],
- 492:                 True,
- 493:             ),
- 494:             (
- 495:                 "auc_norm",
- 496:                 [float(by_mutant_lookup[(s1_key, m.mutant_id)]["auc_norm"]) for m in valid_mutants],
- 497:                 [float(by_mutant_lookup[(s2_key, m.mutant_id)]["auc_norm"]) for m in valid_mutants],
- 498:                 True,
- 499:             ),
- 500:         ]
- 501:     )
- 502:     if include_checkpoints:
- 503:         metrics.append(
- 504:             (
- 505:                 "mean_rtk",
- 506:                 [float(by_mutant_lookup[(s1_key, m.mutant_id)]["mean_runs_to_kill"]) for m in valid_mutants],
- 507:                 [float(by_mutant_lookup[(s2_key, m.mutant_id)]["mean_runs_to_kill"]) for m in valid_mutants],
- 508:                 False,
- 509:             )
- 510:         )
- 511: 
- 512:     raw_stats: list[dict[str, Any]] = []
- 513:     primary_indices: list[int] = []
- 514:     primary_pvals: list[float] = []
- 515:     cp_indices: list[int] = []
- 516:     cp_pvals: list[float] = []
- 517: 
- 518:     for idx, (metric_name, v1, v2, is_primary) in enumerate(metrics):
- 519:         w_stat, p_val = wilcoxon_paired(v1, v2, alternative="two-sided")
- 520:         a12 = vargha_delaney_a12(v1, v2)
- 521:         is_binary = all(v in (0.0, 1.0) for v in v1) and all(v in (0.0, 1.0) for v in v2)
- 522:         if is_binary:
- 523:             diff_m, ci_lo, ci_hi = paired_proportion_diff_ci(v1, v2, confidence=0.95)
- 524:             mc_b, mc_c, mc_p = exact_mcnemar_test(v1, v2, alternative="two-sided")
- 525:             mc_b_s: Any = mc_b
- 526:             mc_c_s: Any = mc_c
- 527:             mc_p_s: Any = round(mc_p, 8)
- 528:         else:
- 529:             diff_m, ci_lo, ci_hi = paired_diff_bootstrap_ci(
- 530:                 v1,
- 531:                 v2,
- 532:                 confidence=0.95,
- 533:                 n_boot=5000,
- 534:                 seed=boot_seed + idx * 13,
- 535:             )
- 536:             mc_b_s, mc_c_s, mc_p_s = "", "", ""
- 537: 
- 538:         raw_stats.append(
- 539:             {
- 540:                 "comparison": comparison_label,
- 541:                 "metric": metric_name,
- 542:                 "n_mutants": n_valid,
- 543:                 "s1_mean": round(float(statistics.mean(v1)), 4),
- 544:                 "s2_mean": round(float(statistics.mean(v2)), 4),
- 545:                 "s1_median": round(float(statistics.median(v1)), 4),
- 546:                 "s2_median": round(float(statistics.median(v2)), 4),
- 547:                 "diff_mean": round(diff_m, 4),
- 548:                 "ci_low": round(ci_lo, 4),
- 549:                 "ci_high": round(ci_hi, 4),
- 550:                 "mcnemar_b": mc_b_s,
- 551:                 "mcnemar_c": mc_c_s,
- 552:                 "mcnemar_p": mc_p_s,
- 553:                 "wilcoxon_stat": round(w_stat, 4),
- 554:                 "p_value": round(p_val, 8),
- 555:                 "a12": round(a12, 4),
- 556:                 "threshold_a12": a12_threshold,
- 557:                 "trend_threshold_a12": a12_trend_threshold,
- 558:                 "meets_a12_threshold": int(a12 >= a12_threshold),
- 559:                 "meets_trend_threshold": int(a12 >= a12_trend_threshold),
- 560:             }
- 561:         )
- 562:         if is_primary:
- 563:             primary_indices.append(idx)
- 564:             primary_pvals.append(p_val)
- 565:         else:
- 566:             cp_indices.append(idx)
- 567:             cp_pvals.append(p_val)
- 568: 
- 569:     for idx, p_adj in zip(primary_indices, holm_step_down(primary_pvals)):
- 570:         raw_stats[idx]["p_value_holm"] = round(p_adj, 8)
- 571:         raw_stats[idx]["significant_005"] = int(p_adj < 0.05)
- 572:     if cp_indices:
- 573:         for idx, p_adj in zip(cp_indices, holm_step_down(cp_pvals)):
- 574:             raw_stats[idx]["p_value_holm"] = round(p_adj, 8)
- 575:             raw_stats[idx]["significant_005"] = int(p_adj < 0.05)
- 576:     return raw_stats
- 577: 
- 578: 
+ 470: def _compute_e3_stats(
+ 471:     valid_mutants: Sequence[Any],
+ 472:     by_mutant_lookup: dict[tuple[str, str], dict[str, Any]],
+ 473:     a12_threshold: float,
+ 474:     a12_trend_threshold: float,
+ 475:     s1_key: str = "S1",
+ 476:     s2_key: str = "S2",
+ 477:     comparison_label: str = "S1 vs S2",
+ 478:     include_checkpoints: bool = False,
+ 479:     boot_seed: int = 20261207,
+ 480: ) -> list[dict[str, Any]]:
+ 481:     """Compute paired Wilcoxon, A12, paired bootstrap 95% CI, and Holm-adjusted p-values."""
+ 482:     n_valid = len(valid_mutants)
+ 483:     metrics: list[tuple[str, list[float], list[float], bool]] = []
+ 484:     if include_checkpoints:
+ 485:         for cp in (10, 25, 50, 100):
+ 486:             metrics.append(
+ 487:                 (
+ 488:                     f"kill_rate_{cp}",
+ 489:                     [float(by_mutant_lookup[(s1_key, m.mutant_id)]["_kr_raw"][cp]) for m in valid_mutants],
+ 490:                     [float(by_mutant_lookup[(s2_key, m.mutant_id)]["_kr_raw"][cp]) for m in valid_mutants],
+ 491:                     False,
+ 492:                 )
+ 493:             )
+ 494:     metrics.extend(
+ 495:         [
+ 496:             (
+ 497:                 "kill_rate_300",
+ 498:                 [float(by_mutant_lookup[(s1_key, m.mutant_id)]["_kr_raw"][300]) for m in valid_mutants],
+ 499:                 [float(by_mutant_lookup[(s2_key, m.mutant_id)]["_kr_raw"][300]) for m in valid_mutants],
+ 500:                 True,
+ 501:             ),
+ 502:             (
+ 503:                 "auc_norm",
+ 504:                 [float(by_mutant_lookup[(s1_key, m.mutant_id)]["_auc_raw"]) for m in valid_mutants],
+ 505:                 [float(by_mutant_lookup[(s2_key, m.mutant_id)]["_auc_raw"]) for m in valid_mutants],
+ 506:                 True,
+ 507:             ),
+ 508:         ]
+ 509:     )
+ 510:     if include_checkpoints:
+ 511:         metrics.append(
+ 512:             (
+ 513:                 "mean_rtk",
+ 514:                 [float(by_mutant_lookup[(s1_key, m.mutant_id)]["_mean_rtk_raw"]) for m in valid_mutants],
+ 515:                 [float(by_mutant_lookup[(s2_key, m.mutant_id)]["_mean_rtk_raw"]) for m in valid_mutants],
+ 516:                 False,
+ 517:             )
+ 518:         )
+ 519:
+ 520:     raw_stats: list[dict[str, Any]] = []
+ 521:     primary_indices: list[int] = []
+ 522:     primary_pvals: list[float] = []
+ 523:     cp_indices: list[int] = []
+ 524:     cp_pvals: list[float] = []
+ 525:
+ 526:     for idx, (metric_name, v1, v2, is_primary) in enumerate(metrics):
+ 527:         w_stat, p_val = wilcoxon_paired(v1, v2, alternative="two-sided")
+ 528:         a12 = vargha_delaney_a12(v1, v2)
+ 529:         is_binary = all(v in (0.0, 1.0) for v in v1) and all(v in (0.0, 1.0) for v in v2)
+ 530:         if is_binary:
+ 531:             diff_m, ci_lo, ci_hi = paired_proportion_diff_ci(v1, v2, confidence=0.95)
+ 532:             mc_b, mc_c, mc_p = exact_mcnemar_test(v1, v2, alternative="two-sided")
+ 533:             mc_b_s: Any = mc_b
+ 534:             mc_c_s: Any = mc_c
+ 535:             mc_p_s: Any = _format_p(mc_p)
+ 536:         else:
+ 537:             diff_m, ci_lo, ci_hi = paired_diff_bootstrap_ci(
+ 538:                 v1,
+ 539:                 v2,
+ 540:                 confidence=0.95,
+ 541:                 n_boot=5000,
+ 542:                 seed=boot_seed + idx * 13,
+ 543:             )
+ 544:             mc_b_s, mc_c_s, mc_p_s = "", "", ""
+ 545:
+ 546:         raw_stats.append(
+ 547:             {
+ 548:                 "comparison": comparison_label,
+ 549:                 "metric": metric_name,
+ 550:                 "n_mutants": n_valid,
+ 551:                 "s1_mean": round(float(statistics.mean(v1)), 4),
+ 552:                 "s2_mean": round(float(statistics.mean(v2)), 4),
+ 553:                 "s1_median": round(float(statistics.median(v1)), 4),
+ 554:                 "s2_median": round(float(statistics.median(v2)), 4),
+ 555:                 "diff_mean": round(diff_m, 4),
+ 556:                 "ci_low": round(ci_lo, 4),
+ 557:                 "ci_high": round(ci_hi, 4),
+ 558:                 "mcnemar_b": mc_b_s,
+ 559:                 "mcnemar_c": mc_c_s,
+ 560:                 "mcnemar_p": mc_p_s,
+ 561:                 "wilcoxon_stat": round(w_stat, 4),
+ 562:                 "p_value": _format_p(p_val),
+ 563:                 "a12": round(a12, 4),
+ 564:                 "threshold_a12": a12_threshold,
+ 565:                 "trend_threshold_a12": a12_trend_threshold,
+ 566:                 "meets_a12_threshold": int(a12 >= a12_threshold),
+ 567:                 "meets_trend_threshold": int(a12 >= a12_trend_threshold),
+ 568:             }
+ 569:         )
+ 570:         if is_primary:
+ 571:             primary_indices.append(idx)
+ 572:             primary_pvals.append(p_val)
+ 573:         else:
+ 574:             cp_indices.append(idx)
+ 575:             cp_pvals.append(p_val)
+ 576:
+ 577:     for idx, p_adj in zip(primary_indices, holm_step_down(primary_pvals)):
+ 578:         raw_stats[idx]["p_value_holm"] = _format_p(p_adj)
+ 579:         raw_stats[idx]["significant_005"] = int(p_adj < 0.05)
+ 580:     if cp_indices:
+ 581:         for idx, p_adj in zip(cp_indices, holm_step_down(cp_pvals)):
+ 582:             raw_stats[idx]["p_value_holm"] = _format_p(p_adj)
+ 583:             raw_stats[idx]["significant_005"] = int(p_adj < 0.05)
+ 584:     return raw_stats
+ 585:
+ 586:
 ```
 
 Đơn vị ghép cặp trong bảng thống kê E3 là 34 mutant, với mỗi giá trị được tổng hợp trên tập seed tương ứng. Wilcoxon, A12 và CI được tính trên các vector này. Hai chỉ số chính là kill rate tại 300 và AUC, có họ Holm riêng. Checkpoint phụ và RTK tạo họ riêng khi được bật. Kết quả năm seed chính thức và phân tích 30 seed được phân biệt rõ.
 
 ##### Phần 4F — Động cơ Độ nhạy Đa Hạt giống Có Tái sử dụng Bộ đệm `_run_e3_sensitivity` — Nửa đầu: Vòng lặp Chạy & Cache 30 Seeds 
 
-[Nguồn hiện hành exp/e3.py L579–L659](../../exp/e3.py#L579-L659)
+[Nguồn hiện hành exp/e3.py L587–L668](../../exp/e3.py#L587-L668)
 
 
 ```python
- 579: def _run_e3_sensitivity(
- 580:     valid_mutants: Sequence[Any],
- 581:     inputs_by_wf: dict[str, list[dict[str, Any]]],
- 582:     cached_by_seed: dict[tuple[str, int, str], tuple[int, int]],
- 583:     sens_seeds: Sequence[int],
- 584:     checkpoints: Sequence[int],
- 585:     budget: int,
- 586:     norm_level: str,
- 587:     noise_level: str,
- 588:     a12_threshold: float,
- 589:     a12_trend_threshold: float,
- 590: ) -> tuple[list[dict[str, Any]], list[dict[str, Any]], list[dict[str, Any]], list[dict[str, Any]]]:
- 591:     """Run multi-seed sensitivity (e.g. 30 seeds) reusing cached frozen seeds."""
- 592:     sens_outcomes: dict[str, dict[str, list[tuple[int, int]]]] = {
- 593:         strat: {m.mutant_id: [] for m in valid_mutants}
- 594:         for strat, _ in E3_STRATEGIES
- 595:     }
- 596:     by_seed_rows: list[dict[str, Any]] = []
- 597:     seed_aucs_by_strat: dict[str, list[float]] = {strat: [] for strat, _ in E3_STRATEGIES}
- 598:     n_valid = len(valid_mutants)
- 599: 
- 600:     for seed in sens_seeds:
- 601:         scheds_cache: dict[str, dict[str, list[InterruptionSchedule]]] | None = None
- 602:         for strat, cfg_label in E3_STRATEGIES:
- 603:             seed_pairs: list[tuple[int, int]] = []
- 604:             for spec in valid_mutants:
- 605:                 cache_key = (strat, seed, spec.mutant_id)
- 606:                 if cache_key in cached_by_seed:
- 607:                     k_res, rtk_res = cached_by_seed[cache_key]
- 608:                 else:
- 609:                     if scheds_cache is None:
- 610:                         scheds_cache = {
- 611:                             "S1": {
- 612:                                 wf: generate_s1_schedules(wf, inputs_by_wf[wf], budget=budget, seed=seed)
- 613:                                 for wf in ("A", "B")
- 614:                             },
- 615:                             "S2": {
- 616:                                 wf: generate_s2_schedules(wf, inputs_by_wf[wf], budget=budget, seed=seed)
- 617:                                 for wf in ("A", "B")
- 618:                             },
- 619:                         }
- 620:                     bf, sf = spec.make_factories()
- 621:                     k_res, rtk_res, _ = _run_schedules_until_kill(
- 622:                         schedules=scheds_cache[strat][spec.workflow],
- 623:                         config_label=cfg_label,
- 624:                         strategy=strat,
- 625:                         workflow_id=spec.workflow,
- 626:                         mutant_id=spec.mutant_id,
- 627:                         seed=seed,
- 628:                         norm_level=norm_level,
- 629:                         noise_level=noise_level,
- 630:                         backend_factory=bf,
- 631:                         session_factory=sf,
- 632:                     )
- 633:                 sens_outcomes[strat][spec.mutant_id].append((k_res, rtk_res))
- 634:                 seed_pairs.append((k_res, rtk_res))
- 635: 
- 636:             cp_rates = [
- 637:                 round(sum(1.0 for k, r in seed_pairs if k == 1 and 1 <= r <= cp) / float(n_valid), 4)
- 638:                 for cp in checkpoints
- 639:             ]
- 640:             auc_seed = round(compute_normalized_auc(cp_rates, checkpoints, budget), 6)
- 641:             seed_aucs_by_strat[strat].append(auc_seed)
- 642:             censored = [r if k == 1 else budget + 1 for k, r in seed_pairs]
- 643:             by_seed_rows.append(
- 644:                 {
- 645:                     "seed": seed,
- 646:                     "strategy": strat,
- 647:                     "config_label": cfg_label,
- 648:                     "n_mutants": n_valid,
- 649:                     "kr_10": cp_rates[0],
- 650:                     "kr_25": cp_rates[1],
- 651:                     "kr_50": cp_rates[2],
- 652:                     "kr_100": cp_rates[3],
- 653:                     "kr_300": cp_rates[4],
- 654:                     "auc_norm": auc_seed,
- 655:                     "median_rtk": round(float(statistics.median(censored)), 2),
- 656:                     "mean_rtk": round(float(statistics.mean(censored)), 2),
- 657:                 }
- 658:             )
- 659: 
+ 587: def _run_e3_sensitivity(
+ 588:     valid_mutants: Sequence[Any],
+ 589:     inputs_by_wf: dict[str, list[dict[str, Any]]],
+ 590:     cached_by_seed: dict[tuple[str, int, str], tuple[int, int]],
+ 591:     sens_seeds: Sequence[int],
+ 592:     checkpoints: Sequence[int],
+ 593:     budget: int,
+ 594:     norm_level: str,
+ 595:     noise_level: str,
+ 596:     a12_threshold: float,
+ 597:     a12_trend_threshold: float,
+ 598: ) -> tuple[list[dict[str, Any]], list[dict[str, Any]], list[dict[str, Any]], list[dict[str, Any]]]:
+ 599:     """Run multi-seed sensitivity (e.g. 30 seeds) reusing cached frozen seeds."""
+ 600:     sens_outcomes: dict[str, dict[str, list[tuple[int, int]]]] = {
+ 601:         strat: {m.mutant_id: [] for m in valid_mutants}
+ 602:         for strat, _ in E3_STRATEGIES
+ 603:     }
+ 604:     by_seed_rows: list[dict[str, Any]] = []
+ 605:     seed_aucs_by_strat: dict[str, list[float]] = {strat: [] for strat, _ in E3_STRATEGIES}
+ 606:     n_valid = len(valid_mutants)
+ 607:
+ 608:     for seed in sens_seeds:
+ 609:         scheds_cache: dict[str, dict[str, list[InterruptionSchedule]]] | None = None
+ 610:         for strat, cfg_label in E3_STRATEGIES:
+ 611:             seed_pairs: list[tuple[int, int]] = []
+ 612:             for spec in valid_mutants:
+ 613:                 cache_key = (strat, seed, spec.mutant_id)
+ 614:                 if cache_key in cached_by_seed:
+ 615:                     k_res, rtk_res = cached_by_seed[cache_key]
+ 616:                 else:
+ 617:                     if scheds_cache is None:
+ 618:                         scheds_cache = {
+ 619:                             "S1": {
+ 620:                                 wf: generate_s1_schedules(wf, inputs_by_wf[wf], budget=budget, seed=seed)
+ 621:                                 for wf in ("A", "B")
+ 622:                             },
+ 623:                             "S2": {
+ 624:                                 wf: generate_s2_schedules(wf, inputs_by_wf[wf], budget=budget, seed=seed)
+ 625:                                 for wf in ("A", "B")
+ 626:                             },
+ 627:                         }
+ 628:                     bf, sf = spec.make_factories()
+ 629:                     k_res, rtk_res, _ = _run_schedules_until_kill(
+ 630:                         schedules=scheds_cache[strat][spec.workflow],
+ 631:                         config_label=cfg_label,
+ 632:                         strategy=strat,
+ 633:                         workflow_id=spec.workflow,
+ 634:                         mutant_id=spec.mutant_id,
+ 635:                         seed=seed,
+ 636:                         norm_level=norm_level,
+ 637:                         noise_level=noise_level,
+ 638:                         backend_factory=bf,
+ 639:                         session_factory=sf,
+ 640:                     )
+ 641:                 sens_outcomes[strat][spec.mutant_id].append((k_res, rtk_res))
+ 642:                 seed_pairs.append((k_res, rtk_res))
+ 643:
+ 644:             cp_rates_raw = [
+ 645:                 sum(1.0 for k, r in seed_pairs if k == 1 and 1 <= r <= cp) / float(n_valid)
+ 646:                 for cp in checkpoints
+ 647:             ]
+ 648:             auc_seed = round(compute_normalized_auc(cp_rates_raw, checkpoints, budget), 6)
+ 649:             cp_rates = [round(r, 4) for r in cp_rates_raw]
+ 650:             seed_aucs_by_strat[strat].append(auc_seed)
+ 651:             censored = [r if k == 1 else budget + 1 for k, r in seed_pairs]
+ 652:             by_seed_rows.append(
+ 653:                 {
+ 654:                     "seed": seed,
+ 655:                     "strategy": strat,
+ 656:                     "config_label": cfg_label,
+ 657:                     "n_mutants": n_valid,
+ 658:                     "kr_10": cp_rates[0],
+ 659:                     "kr_25": cp_rates[1],
+ 660:                     "kr_50": cp_rates[2],
+ 661:                     "kr_100": cp_rates[3],
+ 662:                     "kr_300": cp_rates[4],
+ 663:                     "auc_norm": auc_seed,
+ 664:                     "median_rtk": round(float(statistics.median(censored)), 2),
+ 665:                     "mean_rtk": round(float(statistics.mean(censored)), 2),
+ 666:                 }
+ 667:             )
+ 668:
 ```
 **Giải thích từng dòng :**
 
@@ -1695,56 +1710,56 @@ Tầng thứ nhất tổng hợp tỷ lệ phát hiện và RTK của từng mut
 
 ##### Phần 4G — Động cơ Độ nhạy `_run_e3_sensitivity` — Nửa sau: Thống kê Độ ổn định Liên Hạt giống SD, IQR & Thắng/Hòa/Thua 
 
-[Nguồn hiện hành exp/e3.py L660–L705](../../exp/e3.py#L660-L705)
+[Nguồn hiện hành exp/e3.py L669–L714](../../exp/e3.py#L669-L714)
 
 
 ```python
- 660:     sens_by_mutant, sens_lookup, base_summary, _ = _aggregate_by_mutant_and_summary(
- 661:         valid_mutants=valid_mutants,
- 662:         outcomes=sens_outcomes,
- 663:         checkpoints=checkpoints,
- 664:         n_seeds=len(sens_seeds),
- 665:         budget=budget,
- 666:     )
- 667:     sens_stats = _compute_e3_stats(
- 668:         valid_mutants=valid_mutants,
- 669:         by_mutant_lookup=sens_lookup,
- 670:         a12_threshold=a12_threshold,
- 671:         a12_trend_threshold=a12_trend_threshold,
- 672:     )
- 673: 
- 674:     s1_aucs = seed_aucs_by_strat["S1"]
- 675:     s2_aucs = seed_aucs_by_strat["S2"]
- 676:     s1_wins = sum(1 for a, b in zip(s1_aucs, s2_aucs) if a > b)
- 677:     ties = sum(1 for a, b in zip(s1_aucs, s2_aucs) if a == b)
- 678:     s1_losses = sum(1 for a, b in zip(s1_aucs, s2_aucs) if a < b)
- 679: 
- 680:     sens_summary: list[dict[str, Any]] = []
- 681:     for row in base_summary:
- 682:         strat = row["strategy"]
- 683:         aucs = seed_aucs_by_strat[strat]
- 684:         if len(aucs) >= 4:
- 685:             quants = statistics.quantiles(aucs, n=4, method="inclusive")
- 686:             iqr_val = quants[2] - quants[0]
- 687:         else:
- 688:             iqr_val = max(aucs) - min(aucs)
- 689:         wins, losses = (s1_wins, s1_losses) if strat == "S1" else (s1_losses, s1_wins)
- 690:         sens_summary.append(
- 691:             {
- 692:                 **row,
- 693:                 "seed_auc_std": round(float(statistics.stdev(aucs)), 6) if len(aucs) > 1 else 0.0,
- 694:                 "seed_auc_min": round(float(min(aucs)), 6),
- 695:                 "seed_auc_max": round(float(max(aucs)), 6),
- 696:                 "seed_auc_iqr": round(float(iqr_val), 6),
- 697:                 "seed_auc_wins": wins,
- 698:                 "seed_auc_ties": ties,
- 699:                 "seed_auc_losses": losses,
- 700:             }
- 701:         )
- 702: 
- 703:     return sens_summary, sens_by_mutant, by_seed_rows, sens_stats
- 704: 
- 705: 
+ 669:     sens_by_mutant, sens_lookup, base_summary, _ = _aggregate_by_mutant_and_summary(
+ 670:         valid_mutants=valid_mutants,
+ 671:         outcomes=sens_outcomes,
+ 672:         checkpoints=checkpoints,
+ 673:         n_seeds=len(sens_seeds),
+ 674:         budget=budget,
+ 675:     )
+ 676:     sens_stats = _compute_e3_stats(
+ 677:         valid_mutants=valid_mutants,
+ 678:         by_mutant_lookup=sens_lookup,
+ 679:         a12_threshold=a12_threshold,
+ 680:         a12_trend_threshold=a12_trend_threshold,
+ 681:     )
+ 682:
+ 683:     s1_aucs = seed_aucs_by_strat["S1"]
+ 684:     s2_aucs = seed_aucs_by_strat["S2"]
+ 685:     s1_wins = sum(1 for a, b in zip(s1_aucs, s2_aucs) if a > b)
+ 686:     ties = sum(1 for a, b in zip(s1_aucs, s2_aucs) if a == b)
+ 687:     s1_losses = sum(1 for a, b in zip(s1_aucs, s2_aucs) if a < b)
+ 688:
+ 689:     sens_summary: list[dict[str, Any]] = []
+ 690:     for row in base_summary:
+ 691:         strat = row["strategy"]
+ 692:         aucs = seed_aucs_by_strat[strat]
+ 693:         if len(aucs) >= 4:
+ 694:             quants = statistics.quantiles(aucs, n=4, method="inclusive")
+ 695:             iqr_val = quants[2] - quants[0]
+ 696:         else:
+ 697:             iqr_val = max(aucs) - min(aucs)
+ 698:         wins, losses = (s1_wins, s1_losses) if strat == "S1" else (s1_losses, s1_wins)
+ 699:         sens_summary.append(
+ 700:             {
+ 701:                 **row,
+ 702:                 "seed_auc_std": round(float(statistics.stdev(aucs)), 6) if len(aucs) > 1 else 0.0,
+ 703:                 "seed_auc_min": round(float(min(aucs)), 6),
+ 704:                 "seed_auc_max": round(float(max(aucs)), 6),
+ 705:                 "seed_auc_iqr": round(float(iqr_val), 6),
+ 706:                 "seed_auc_wins": wins,
+ 707:                 "seed_auc_ties": ties,
+ 708:                 "seed_auc_losses": losses,
+ 709:             }
+ 710:         )
+ 711:
+ 712:     return sens_summary, sens_by_mutant, by_seed_rows, sens_stats
+ 713:
+ 714:
 ```
 **Giải thích từng dòng :**
 
@@ -1761,109 +1776,109 @@ Tầng thứ nhất tổng hợp tỷ lệ phát hiện và RTK của từng mut
 
 ##### Phần 4H — Hàm Điều phối Chính `run_e3` — Nửa đầu: Đọc Freeze, Sàng lọc 34 Mutants, Cổng Golden `B3` & Vòng lặp 5 Seeds 
 
-[Nguồn hiện hành exp/e3.py L706–L804](../../exp/e3.py#L706-L804)
+[Nguồn hiện hành exp/e3.py L715–L813](../../exp/e3.py#L715-L813)
 
 
 ```python
- 706: def run_e3(
- 707:     config_path: Path,
- 708:     runs_out_path: Path,
- 709:     tables_dir: Path,
- 710:     figs_dir: Path,
- 711: ) -> dict[str, Any]:
- 712:     """Execute Experiment E3 (RQ3: S1 vs. S2/B3) over 5 seeds x 300 runs/mutant."""
- 713:     cfg = _load_config(config_path)
- 714:     validate_cuts_against_config(cfg)
- 715: 
- 716:     base_seed = int(cfg["base_seed"])
- 717:     budget = int(cfg.get("e3_budget_per_mutant", 300))
- 718:     checkpoints = [int(c) for c in cfg.get("e3_checkpoints", [10, 25, 50, 100, 300])]
- 719:     if checkpoints != [10, 25, 50, 100, 300]:
- 720:         raise ValueError(f"Expected checkpoints [10, 25, 50, 100, 300], got {checkpoints!r}")
- 721:     seeds = [int(s) for s in cfg.get("e3_seeds", [101, 202, 303, 404, 505])]
- 722:     norm_level = str(cfg.get("default_norm_level", "N3"))
- 723:     noise_level = str(cfg.get("default_noise_level", "Z0"))
- 724:     stats_cfg = cfg.get("statistics", {})
- 725:     a12_threshold = float(stats_cfg.get("a12_threshold", 0.64))
- 726:     a12_trend_threshold = float(stats_cfg.get("a12_trend_threshold", 0.56))
- 727: 
- 728:     n_screen = int(cfg.get("e2_screening_inputs", 50))
- 729:     n_eval = int(cfg.get("e2_eval_inputs", 50))
- 730:     _, valid_mutants = screen_all_mutants(
- 731:         n_inputs=n_screen,
- 732:         base_seed=base_seed,
- 733:         norm_level=norm_level,
- 734:     )
- 735: 
- 736:     inputs_by_wf = {
- 737:         "A": generate_inputs("A", n_eval, seed=base_seed + 2100),
- 738:         "B": generate_inputs("B", n_eval, seed=base_seed + 2200),
- 739:     }
- 740: 
- 741:     e3_records: list[RunRecord] = []
- 742: 
- 743:     # Golden sanity check for S2 (B3) on A and B (0 false alarms required)
- 744:     for wf in ("A", "B"):
- 745:         s2_gold_scheds = generate_s2_schedules(wf, inputs_by_wf[wf], budget=budget, seed=seeds[0])
- 746:         killed_g, _, rec_g = _run_schedules_until_kill(
- 747:             schedules=s2_gold_scheds,
- 748:             config_label="B3",
- 749:             strategy="S2",
- 750:             workflow_id=wf,
- 751:             mutant_id="",
- 752:             seed=seeds[0],
- 753:             norm_level=norm_level,
- 754:             noise_level=noise_level,
- 755:         )
- 756:         e3_records.append(rec_g)
- 757:         if killed_g != 0:
- 758:             raise AssertionError(f"Golden SUT false alarm under S2 (B3) on workflow={wf}: {rec_g}")
- 759: 
- 760:     # outcomes[strategy][mutant_id] -> list of (killed, rtk_raw) across the 5 seeds
- 761:     outcomes: dict[str, dict[str, list[tuple[int, int]]]] = {
- 762:         strat: {m.mutant_id: [] for m in valid_mutants}
- 763:         for strat, _ in E3_STRATEGIES
- 764:     }
- 765:     cached_by_seed: dict[tuple[str, int, str], tuple[int, int]] = {}
- 766: 
- 767:     for seed in seeds:
- 768:         scheds_by_strat_wf: dict[str, dict[str, list[InterruptionSchedule]]] = {
- 769:             "S1": {wf: generate_s1_schedules(wf, inputs_by_wf[wf], budget=budget, seed=seed) for wf in ("A", "B")},
- 770:             "S2": {wf: generate_s2_schedules(wf, inputs_by_wf[wf], budget=budget, seed=seed) for wf in ("A", "B")},
- 771:         }
- 772:         for strat, cfg_label in E3_STRATEGIES:
- 773:             for spec in valid_mutants:
- 774:                 bf, sf = spec.make_factories()
- 775:                 killed, rtk, rec = _run_schedules_until_kill(
- 776:                     schedules=scheds_by_strat_wf[strat][spec.workflow],
- 777:                     config_label=cfg_label,
- 778:                     strategy=strat,
- 779:                     workflow_id=spec.workflow,
- 780:                     mutant_id=spec.mutant_id,
- 781:                     seed=seed,
- 782:                     norm_level=norm_level,
- 783:                     noise_level=noise_level,
- 784:                     backend_factory=bf,
- 785:                     session_factory=sf,
- 786:                 )
- 787:                 outcomes[strat][spec.mutant_id].append((killed, rtk))
- 788:                 cached_by_seed[(strat, seed, spec.mutant_id)] = (killed, rtk)
- 789:                 e3_records.append(rec)
- 790: 
- 791:     by_mutant_rows, by_mutant_lookup, summary_rows, seed_curves = _aggregate_by_mutant_and_summary(
- 792:         valid_mutants=valid_mutants,
- 793:         outcomes=outcomes,
- 794:         checkpoints=checkpoints,
- 795:         n_seeds=len(seeds),
- 796:         budget=budget,
- 797:     )
- 798:     stats_rows = _compute_e3_stats(
- 799:         valid_mutants=valid_mutants,
- 800:         by_mutant_lookup=by_mutant_lookup,
- 801:         a12_threshold=a12_threshold,
- 802:         a12_trend_threshold=a12_trend_threshold,
- 803:     )
- 804: 
+ 715: def run_e3(
+ 716:     config_path: Path,
+ 717:     runs_out_path: Path,
+ 718:     tables_dir: Path,
+ 719:     figs_dir: Path,
+ 720: ) -> dict[str, Any]:
+ 721:     """Execute Experiment E3 (RQ3: S1 vs. S2/B3) over 5 seeds x 300 runs/mutant."""
+ 722:     cfg = _load_config(config_path)
+ 723:     validate_cuts_against_config(cfg)
+ 724:
+ 725:     base_seed = int(cfg["base_seed"])
+ 726:     budget = int(cfg.get("e3_budget_per_mutant", 300))
+ 727:     checkpoints = [int(c) for c in cfg.get("e3_checkpoints", [10, 25, 50, 100, 300])]
+ 728:     if checkpoints != [10, 25, 50, 100, 300]:
+ 729:         raise ValueError(f"Expected checkpoints [10, 25, 50, 100, 300], got {checkpoints!r}")
+ 730:     seeds = [int(s) for s in cfg.get("e3_seeds", [101, 202, 303, 404, 505])]
+ 731:     norm_level = str(cfg.get("default_norm_level", "N3"))
+ 732:     noise_level = str(cfg.get("default_noise_level", "Z0"))
+ 733:     stats_cfg = cfg.get("statistics", {})
+ 734:     a12_threshold = float(stats_cfg.get("a12_threshold", 0.64))
+ 735:     a12_trend_threshold = float(stats_cfg.get("a12_trend_threshold", 0.56))
+ 736:
+ 737:     n_screen = int(cfg.get("e2_screening_inputs", 50))
+ 738:     n_eval = int(cfg.get("e2_eval_inputs", 50))
+ 739:     _, valid_mutants = screen_all_mutants(
+ 740:         n_inputs=n_screen,
+ 741:         base_seed=base_seed,
+ 742:         norm_level=norm_level,
+ 743:     )
+ 744:
+ 745:     inputs_by_wf = {
+ 746:         "A": generate_inputs("A", n_eval, seed=base_seed + 2100),
+ 747:         "B": generate_inputs("B", n_eval, seed=base_seed + 2200),
+ 748:     }
+ 749:
+ 750:     e3_records: list[RunRecord] = []
+ 751:
+ 752:     # Golden sanity check for S2 (B3) on A and B (0 false alarms required)
+ 753:     for wf in ("A", "B"):
+ 754:         s2_gold_scheds = generate_s2_schedules(wf, inputs_by_wf[wf], budget=budget, seed=seeds[0])
+ 755:         killed_g, _, rec_g = _run_schedules_until_kill(
+ 756:             schedules=s2_gold_scheds,
+ 757:             config_label="B3",
+ 758:             strategy="S2",
+ 759:             workflow_id=wf,
+ 760:             mutant_id="",
+ 761:             seed=seeds[0],
+ 762:             norm_level=norm_level,
+ 763:             noise_level=noise_level,
+ 764:         )
+ 765:         e3_records.append(rec_g)
+ 766:         if killed_g != 0:
+ 767:             raise AssertionError(f"Golden SUT false alarm under S2 (B3) on workflow={wf}: {rec_g}")
+ 768:
+ 769:     # outcomes[strategy][mutant_id] -> list of (killed, rtk_raw) across the 5 seeds
+ 770:     outcomes: dict[str, dict[str, list[tuple[int, int]]]] = {
+ 771:         strat: {m.mutant_id: [] for m in valid_mutants}
+ 772:         for strat, _ in E3_STRATEGIES
+ 773:     }
+ 774:     cached_by_seed: dict[tuple[str, int, str], tuple[int, int]] = {}
+ 775:
+ 776:     for seed in seeds:
+ 777:         scheds_by_strat_wf: dict[str, dict[str, list[InterruptionSchedule]]] = {
+ 778:             "S1": {wf: generate_s1_schedules(wf, inputs_by_wf[wf], budget=budget, seed=seed) for wf in ("A", "B")},
+ 779:             "S2": {wf: generate_s2_schedules(wf, inputs_by_wf[wf], budget=budget, seed=seed) for wf in ("A", "B")},
+ 780:         }
+ 781:         for strat, cfg_label in E3_STRATEGIES:
+ 782:             for spec in valid_mutants:
+ 783:                 bf, sf = spec.make_factories()
+ 784:                 killed, rtk, rec = _run_schedules_until_kill(
+ 785:                     schedules=scheds_by_strat_wf[strat][spec.workflow],
+ 786:                     config_label=cfg_label,
+ 787:                     strategy=strat,
+ 788:                     workflow_id=spec.workflow,
+ 789:                     mutant_id=spec.mutant_id,
+ 790:                     seed=seed,
+ 791:                     norm_level=norm_level,
+ 792:                     noise_level=noise_level,
+ 793:                     backend_factory=bf,
+ 794:                     session_factory=sf,
+ 795:                 )
+ 796:                 outcomes[strat][spec.mutant_id].append((killed, rtk))
+ 797:                 cached_by_seed[(strat, seed, spec.mutant_id)] = (killed, rtk)
+ 798:                 e3_records.append(rec)
+ 799:
+ 800:     by_mutant_rows, by_mutant_lookup, summary_rows, seed_curves = _aggregate_by_mutant_and_summary(
+ 801:         valid_mutants=valid_mutants,
+ 802:         outcomes=outcomes,
+ 803:         checkpoints=checkpoints,
+ 804:         n_seeds=len(seeds),
+ 805:         budget=budget,
+ 806:     )
+ 807:     stats_rows = _compute_e3_stats(
+ 808:         valid_mutants=valid_mutants,
+ 809:         by_mutant_lookup=by_mutant_lookup,
+ 810:         a12_threshold=a12_threshold,
+ 811:         a12_trend_threshold=a12_trend_threshold,
+ 812:     )
+ 813:
 ```
 **Giải thích từng dòng :**
 
@@ -1877,349 +1892,350 @@ Tầng thứ nhất tổng hợp tỷ lệ phát hiện và RTK của từng mut
 
 ##### Phần 4I — Hàm Điều phối Chính `run_e3` — Nửa sau: Xuất 7 Bảng CSV, Vẽ Hình, In Báo cáo `_print_summary` & CLI `main` 
 
-[Nguồn hiện hành exp/e3.py L805–L1143](../../exp/e3.py#L805-L1143)
+[Nguồn hiện hành exp/e3.py L814–L1153](../../exp/e3.py#L814-L1153)
 
 
 ```python
- 805:     sens_seeds = [int(s) for s in cfg.get("e3_sensitivity_seeds", [101 * i for i in range(1, 31)])]
- 806:     sens_summary, sens_by_mutant, sens_by_seed, sens_stats = _run_e3_sensitivity(
- 807:         valid_mutants=valid_mutants,
- 808:         inputs_by_wf=inputs_by_wf,
- 809:         cached_by_seed=cached_by_seed,
- 810:         sens_seeds=sens_seeds,
- 811:         checkpoints=checkpoints,
- 812:         budget=budget,
- 813:         norm_level=norm_level,
- 814:         noise_level=noise_level,
- 815:         a12_threshold=a12_threshold,
- 816:         a12_trend_threshold=a12_trend_threshold,
- 817:     )
- 818: 
- 819:     # Controlled E3 (S1 vs S2_ctrl): exact 1-to-1 matched inputs, MR distribution, n_interrupts, clock_seed
- 820:     ctrl_outcomes: dict[str, dict[str, list[tuple[int, int]]]] = {
- 821:         strat: {m.mutant_id: [] for m in valid_mutants}
- 822:         for strat, _ in E3_CTRL_STRATEGIES
- 823:     }
- 824:     ctrl_cost_totals: dict[str, dict[str, float]] = {
- 825:         strat: {
- 826:             "test_checks": 0.0,
- 827:             "workflow_executions": 0.0,
- 828:             "executed_steps": 0.0,
- 829:             "save_ops": 0.0,
- 830:             "restore_ops": 0.0,
- 831:             "elapsed_ms": 0.0,
- 832:         }
- 833:         for strat in ("S1", "S2_ctrl", "S2")
- 834:     }
- 835:     ctrl_rtk_cens: dict[str, list[int]] = {"S1": [], "S2_ctrl": [], "S2": []}
- 836:     ctrl_by_seed_rows: list[dict[str, Any]] = []
- 837:     ctrl_seed_aucs: dict[str, list[float]] = {strat: [] for strat, _ in E3_CTRL_STRATEGIES}
- 838:     n_valid = len(valid_mutants)
- 839: 
- 840:     for seed in sens_seeds:
- 841:         scheds_ctrl_wf: dict[str, dict[str, list[InterruptionSchedule]]] = {
- 842:             "S1": {wf: generate_s1_schedules(wf, inputs_by_wf[wf], budget=budget, seed=seed) for wf in ("A", "B")},
- 843:             "S2_ctrl": {wf: generate_s2_controlled_schedules(wf, inputs_by_wf[wf], budget=budget, seed=seed) for wf in ("A", "B")},
- 844:             "S2": {wf: generate_s2_schedules(wf, inputs_by_wf[wf], budget=budget, seed=seed) for wf in ("A", "B")},
- 845:         }
- 846:         for strat, cfg_label in (("S1", "MR"), ("S2_ctrl", "B3_ctrl"), ("S2", "B3")):
- 847:             seed_pairs: list[tuple[int, int]] = []
- 848:             for spec in valid_mutants:
- 849:                 bf, sf = spec.make_factories()
- 850:                 k_res, rtk_res, ctrl_record, cdict = _run_schedules_until_kill_with_cost(
- 851:                     schedules=scheds_ctrl_wf[strat][spec.workflow],
- 852:                     config_label=cfg_label,
- 853:                     strategy=strat,
- 854:                     workflow_id=spec.workflow,
- 855:                     mutant_id=spec.mutant_id,
- 856:                     seed=seed,
- 857:                     norm_level=norm_level,
- 858:                     noise_level=noise_level,
- 859:                     backend_factory=bf,
- 860:                     session_factory=sf,
- 861:                 )
- 862:                 if strat == "S2_ctrl" or seed not in seeds:
- 863:                     e3_records.append(ctrl_record)
- 864:                 for ck in ctrl_cost_totals[strat]:
- 865:                     ctrl_cost_totals[strat][ck] += cdict[ck]
- 866:                 ctrl_rtk_cens[strat].append(rtk_res if k_res == 1 else (budget + 1))
- 867:                 if strat in ("S1", "S2_ctrl"):
- 868:                     ctrl_outcomes[strat][spec.mutant_id].append((k_res, rtk_res))
- 869:                     seed_pairs.append((k_res, rtk_res))
- 870: 
- 871:             if strat in ("S1", "S2_ctrl"):
- 872:                 cp_rates = [
- 873:                     round(sum(1.0 for k, r in seed_pairs if k == 1 and 1 <= r <= cp) / float(n_valid), 4)
- 874:                     for cp in checkpoints
- 875:                 ]
- 876:                 auc_seed = round(compute_normalized_auc(cp_rates, checkpoints, budget), 6)
- 877:                 ctrl_seed_aucs[strat].append(auc_seed)
- 878:                 censored = [r if k == 1 else budget + 1 for k, r in seed_pairs]
- 879:                 ctrl_by_seed_rows.append(
- 880:                     {
- 881:                         "seed": seed,
- 882:                         "strategy": strat,
- 883:                         "config_label": cfg_label,
- 884:                         "n_mutants": n_valid,
- 885:                         "kr_10": cp_rates[0],
- 886:                         "kr_25": cp_rates[1],
- 887:                         "kr_50": cp_rates[2],
- 888:                         "kr_100": cp_rates[3],
- 889:                         "kr_300": cp_rates[4],
- 890:                         "auc_norm": auc_seed,
- 891:                         "median_rtk": round(float(statistics.median(censored)), 2),
- 892:                         "mean_rtk": round(float(statistics.mean(censored)), 2),
- 893:                     }
- 894:                 )
- 895: 
- 896:     # Controlled 5-seed subset (frozen seeds 101..505)
- 897:     ctrl_5_outcomes: dict[str, dict[str, list[tuple[int, int]]]] = {
- 898:         strat: {m.mutant_id: ctrl_outcomes[strat][m.mutant_id][: len(seeds)] for m in valid_mutants}
- 899:         for strat, _ in E3_CTRL_STRATEGIES
- 900:     }
- 901:     _, ctrl_5_lookup, ctrl_5_summary, ctrl_5_curves = _aggregate_by_mutant_and_summary(
- 902:         valid_mutants=valid_mutants,
- 903:         outcomes=ctrl_5_outcomes,
- 904:         checkpoints=checkpoints,
- 905:         n_seeds=len(seeds),
- 906:         budget=budget,
- 907:         strategies=E3_CTRL_STRATEGIES,
- 908:     )
- 909:     ctrl_5_stats = _compute_e3_stats(
- 910:         valid_mutants=valid_mutants,
- 911:         by_mutant_lookup=ctrl_5_lookup,
- 912:         a12_threshold=a12_threshold,
- 913:         a12_trend_threshold=a12_trend_threshold,
- 914:         s1_key="S1",
- 915:         s2_key="S2_ctrl",
- 916:         comparison_label="S1 vs S2_ctrl (5 seeds)",
- 917:         include_checkpoints=True,
- 918:         boot_seed=base_seed + 3100,
- 919:     )
- 920: 
- 921:     # Controlled 30-seed full audit
- 922:     ctrl_30_by_mutant, ctrl_30_lookup, ctrl_30_base_summary, _ = _aggregate_by_mutant_and_summary(
- 923:         valid_mutants=valid_mutants,
- 924:         outcomes=ctrl_outcomes,
- 925:         checkpoints=checkpoints,
- 926:         n_seeds=len(sens_seeds),
- 927:         budget=budget,
- 928:         strategies=E3_CTRL_STRATEGIES,
+ 814:     sens_seeds = [int(s) for s in cfg.get("e3_sensitivity_seeds", [101 * i for i in range(1, 31)])]
+ 815:     sens_summary, sens_by_mutant, sens_by_seed, sens_stats = _run_e3_sensitivity(
+ 816:         valid_mutants=valid_mutants,
+ 817:         inputs_by_wf=inputs_by_wf,
+ 818:         cached_by_seed=cached_by_seed,
+ 819:         sens_seeds=sens_seeds,
+ 820:         checkpoints=checkpoints,
+ 821:         budget=budget,
+ 822:         norm_level=norm_level,
+ 823:         noise_level=noise_level,
+ 824:         a12_threshold=a12_threshold,
+ 825:         a12_trend_threshold=a12_trend_threshold,
+ 826:     )
+ 827:
+ 828:     # Controlled E3 (S1 vs S2_ctrl): exact 1-to-1 matched inputs, MR distribution, n_interrupts, clock_seed
+ 829:     ctrl_outcomes: dict[str, dict[str, list[tuple[int, int]]]] = {
+ 830:         strat: {m.mutant_id: [] for m in valid_mutants}
+ 831:         for strat, _ in E3_CTRL_STRATEGIES
+ 832:     }
+ 833:     ctrl_cost_totals: dict[str, dict[str, float]] = {
+ 834:         strat: {
+ 835:             "test_checks": 0.0,
+ 836:             "workflow_executions": 0.0,
+ 837:             "executed_steps": 0.0,
+ 838:             "save_ops": 0.0,
+ 839:             "restore_ops": 0.0,
+ 840:             "elapsed_ms": 0.0,
+ 841:         }
+ 842:         for strat in ("S1", "S2_ctrl", "S2")
+ 843:     }
+ 844:     ctrl_rtk_cens: dict[str, list[int]] = {"S1": [], "S2_ctrl": [], "S2": []}
+ 845:     ctrl_by_seed_rows: list[dict[str, Any]] = []
+ 846:     ctrl_seed_aucs: dict[str, list[float]] = {strat: [] for strat, _ in E3_CTRL_STRATEGIES}
+ 847:     n_valid = len(valid_mutants)
+ 848:
+ 849:     for seed in sens_seeds:
+ 850:         scheds_ctrl_wf: dict[str, dict[str, list[InterruptionSchedule]]] = {
+ 851:             "S1": {wf: generate_s1_schedules(wf, inputs_by_wf[wf], budget=budget, seed=seed) for wf in ("A", "B")},
+ 852:             "S2_ctrl": {wf: generate_s2_controlled_schedules(wf, inputs_by_wf[wf], budget=budget, seed=seed) for wf in ("A", "B")},
+ 853:             "S2": {wf: generate_s2_schedules(wf, inputs_by_wf[wf], budget=budget, seed=seed) for wf in ("A", "B")},
+ 854:         }
+ 855:         for strat, cfg_label in (("S1", "MR"), ("S2_ctrl", "B3_ctrl"), ("S2", "B3")):
+ 856:             seed_pairs: list[tuple[int, int]] = []
+ 857:             for spec in valid_mutants:
+ 858:                 bf, sf = spec.make_factories()
+ 859:                 k_res, rtk_res, ctrl_record, cdict = _run_schedules_until_kill_with_cost(
+ 860:                     schedules=scheds_ctrl_wf[strat][spec.workflow],
+ 861:                     config_label=cfg_label,
+ 862:                     strategy=strat,
+ 863:                     workflow_id=spec.workflow,
+ 864:                     mutant_id=spec.mutant_id,
+ 865:                     seed=seed,
+ 866:                     norm_level=norm_level,
+ 867:                     noise_level=noise_level,
+ 868:                     backend_factory=bf,
+ 869:                     session_factory=sf,
+ 870:                 )
+ 871:                 if strat == "S2_ctrl" or seed not in seeds:
+ 872:                     e3_records.append(ctrl_record)
+ 873:                 for ck in ctrl_cost_totals[strat]:
+ 874:                     ctrl_cost_totals[strat][ck] += cdict[ck]
+ 875:                 ctrl_rtk_cens[strat].append(rtk_res if k_res == 1 else (budget + 1))
+ 876:                 if strat in ("S1", "S2_ctrl"):
+ 877:                     ctrl_outcomes[strat][spec.mutant_id].append((k_res, rtk_res))
+ 878:                     seed_pairs.append((k_res, rtk_res))
+ 879:
+ 880:             if strat in ("S1", "S2_ctrl"):
+ 881:                 cp_rates_raw = [
+ 882:                     sum(1.0 for k, r in seed_pairs if k == 1 and 1 <= r <= cp) / float(n_valid)
+ 883:                     for cp in checkpoints
+ 884:                 ]
+ 885:                 auc_seed = round(compute_normalized_auc(cp_rates_raw, checkpoints, budget), 6)
+ 886:                 cp_rates = [round(r, 4) for r in cp_rates_raw]
+ 887:                 ctrl_seed_aucs[strat].append(auc_seed)
+ 888:                 censored = [r if k == 1 else budget + 1 for k, r in seed_pairs]
+ 889:                 ctrl_by_seed_rows.append(
+ 890:                     {
+ 891:                         "seed": seed,
+ 892:                         "strategy": strat,
+ 893:                         "config_label": cfg_label,
+ 894:                         "n_mutants": n_valid,
+ 895:                         "kr_10": cp_rates[0],
+ 896:                         "kr_25": cp_rates[1],
+ 897:                         "kr_50": cp_rates[2],
+ 898:                         "kr_100": cp_rates[3],
+ 899:                         "kr_300": cp_rates[4],
+ 900:                         "auc_norm": auc_seed,
+ 901:                         "median_rtk": round(float(statistics.median(censored)), 2),
+ 902:                         "mean_rtk": round(float(statistics.mean(censored)), 2),
+ 903:                     }
+ 904:                 )
+ 905:
+ 906:     # Controlled 5-seed subset (frozen seeds 101..505)
+ 907:     ctrl_5_outcomes: dict[str, dict[str, list[tuple[int, int]]]] = {
+ 908:         strat: {m.mutant_id: ctrl_outcomes[strat][m.mutant_id][: len(seeds)] for m in valid_mutants}
+ 909:         for strat, _ in E3_CTRL_STRATEGIES
+ 910:     }
+ 911:     _, ctrl_5_lookup, ctrl_5_summary, ctrl_5_curves = _aggregate_by_mutant_and_summary(
+ 912:         valid_mutants=valid_mutants,
+ 913:         outcomes=ctrl_5_outcomes,
+ 914:         checkpoints=checkpoints,
+ 915:         n_seeds=len(seeds),
+ 916:         budget=budget,
+ 917:         strategies=E3_CTRL_STRATEGIES,
+ 918:     )
+ 919:     ctrl_5_stats = _compute_e3_stats(
+ 920:         valid_mutants=valid_mutants,
+ 921:         by_mutant_lookup=ctrl_5_lookup,
+ 922:         a12_threshold=a12_threshold,
+ 923:         a12_trend_threshold=a12_trend_threshold,
+ 924:         s1_key="S1",
+ 925:         s2_key="S2_ctrl",
+ 926:         comparison_label="S1 vs S2_ctrl (5 seeds)",
+ 927:         include_checkpoints=True,
+ 928:         boot_seed=base_seed + 3100,
  929:     )
- 930:     ctrl_30_stats = _compute_e3_stats(
- 931:         valid_mutants=valid_mutants,
- 932:         by_mutant_lookup=ctrl_30_lookup,
- 933:         a12_threshold=a12_threshold,
- 934:         a12_trend_threshold=a12_trend_threshold,
- 935:         s1_key="S1",
- 936:         s2_key="S2_ctrl",
- 937:         comparison_label="S1 vs S2_ctrl (30 seeds)",
- 938:         include_checkpoints=True,
- 939:         boot_seed=base_seed + 3200,
- 940:     )
- 941: 
- 942:     s1_c_aucs = ctrl_seed_aucs["S1"]
- 943:     s2c_aucs = ctrl_seed_aucs["S2_ctrl"]
- 944:     c_wins = sum(1 for a, b in zip(s1_c_aucs, s2c_aucs) if a > b)
- 945:     c_ties = sum(1 for a, b in zip(s1_c_aucs, s2c_aucs) if a == b)
- 946:     c_losses = sum(1 for a, b in zip(s1_c_aucs, s2c_aucs) if a < b)
- 947:     ctrl_30_summary: list[dict[str, Any]] = []
- 948:     for row in ctrl_30_base_summary:
- 949:         strat = row["strategy"]
- 950:         aucs = ctrl_seed_aucs[strat]
- 951:         quants = statistics.quantiles(aucs, n=4, method="inclusive")
- 952:         wins, losses = (c_wins, c_losses) if strat == "S1" else (c_losses, c_wins)
- 953:         ctrl_30_summary.append(
- 954:             {
- 955:                 **row,
- 956:                 "seed_auc_std": round(float(statistics.stdev(aucs)), 6),
- 957:                 "seed_auc_min": round(float(min(aucs)), 6),
- 958:                 "seed_auc_max": round(float(max(aucs)), 6),
- 959:                 "seed_auc_iqr": round(float(quants[2] - quants[0]), 6),
- 960:                 "seed_auc_wins": wins,
- 961:                 "seed_auc_ties": c_ties,
- 962:                 "seed_auc_losses": losses,
- 963:             }
- 964:         )
- 965: 
- 966:     e3_cost_rows: list[dict[str, Any]] = []
- 967:     for strat, cfg_label in (("S1", "MR"), ("S2_ctrl", "B3_ctrl"), ("S2", "B3")):
- 968:         ct = ctrl_cost_totals[strat]
- 969:         checks = ct["test_checks"] if ct["test_checks"] > 0 else 1.0
- 970:         tot_sr = ct["save_ops"] + ct["restore_ops"]
- 971:         e3_cost_rows.append(
- 972:             {
- 973:                 "strategy": strat,
- 974:                 "config_label": cfg_label,
- 975:                 "n_mutants": n_valid,
- 976:                 "n_seeds": len(sens_seeds),
- 977:                 "total_test_checks": int(ct["test_checks"]),
- 978:                 "total_workflow_executions": int(ct["workflow_executions"]),
- 979:                 "total_executed_steps": int(ct["executed_steps"]),
- 980:                 "total_save_ops": int(ct["save_ops"]),
- 981:                 "total_restore_ops": int(ct["restore_ops"]),
- 982:                 "total_save_restore_ops": int(tot_sr),
- 983:                 "total_elapsed_ms": round(ct["elapsed_ms"], 3),
- 984:                 "mean_checks_per_mutant_seed": round(ct["test_checks"] / (n_valid * len(sens_seeds)), 2),
- 985:                 "mean_wf_execs_per_check": round(ct["workflow_executions"] / checks, 3),
- 986:                 "mean_steps_per_check": round(ct["executed_steps"] / checks, 3),
- 987:                 "mean_save_restore_per_check": round(tot_sr / checks, 3),
- 988:                 "mean_rtk_censored": round(float(statistics.mean(ctrl_rtk_cens[strat])), 2),
- 989:             }
- 990:         )
- 991: 
- 992:     # Persist outputs idempotently
- 993:     rewrite_runs_csv_for_exp(runs_out_path, "E3", e3_records)
- 994: 
- 995:     _write_csv(
- 996:         tables_dir / "e3.csv",
- 997:         E3_SUMMARY_COLUMNS,
- 998:         [[r[c] for c in E3_SUMMARY_COLUMNS] for r in summary_rows],
- 999:     )
-1000:     _write_csv(
-1001:         tables_dir / "e3_by_mutant.csv",
-1002:         E3_BY_MUTANT_COLUMNS,
-1003:         [[r[c] for c in E3_BY_MUTANT_COLUMNS] for r in by_mutant_rows],
-1004:     )
+ 930:
+ 931:     # Controlled 30-seed full audit
+ 932:     ctrl_30_by_mutant, ctrl_30_lookup, ctrl_30_base_summary, _ = _aggregate_by_mutant_and_summary(
+ 933:         valid_mutants=valid_mutants,
+ 934:         outcomes=ctrl_outcomes,
+ 935:         checkpoints=checkpoints,
+ 936:         n_seeds=len(sens_seeds),
+ 937:         budget=budget,
+ 938:         strategies=E3_CTRL_STRATEGIES,
+ 939:     )
+ 940:     ctrl_30_stats = _compute_e3_stats(
+ 941:         valid_mutants=valid_mutants,
+ 942:         by_mutant_lookup=ctrl_30_lookup,
+ 943:         a12_threshold=a12_threshold,
+ 944:         a12_trend_threshold=a12_trend_threshold,
+ 945:         s1_key="S1",
+ 946:         s2_key="S2_ctrl",
+ 947:         comparison_label="S1 vs S2_ctrl (30 seeds)",
+ 948:         include_checkpoints=True,
+ 949:         boot_seed=base_seed + 3200,
+ 950:     )
+ 951:
+ 952:     s1_c_aucs = ctrl_seed_aucs["S1"]
+ 953:     s2c_aucs = ctrl_seed_aucs["S2_ctrl"]
+ 954:     c_wins = sum(1 for a, b in zip(s1_c_aucs, s2c_aucs) if a > b)
+ 955:     c_ties = sum(1 for a, b in zip(s1_c_aucs, s2c_aucs) if a == b)
+ 956:     c_losses = sum(1 for a, b in zip(s1_c_aucs, s2c_aucs) if a < b)
+ 957:     ctrl_30_summary: list[dict[str, Any]] = []
+ 958:     for row in ctrl_30_base_summary:
+ 959:         strat = row["strategy"]
+ 960:         aucs = ctrl_seed_aucs[strat]
+ 961:         quants = statistics.quantiles(aucs, n=4, method="inclusive")
+ 962:         wins, losses = (c_wins, c_losses) if strat == "S1" else (c_losses, c_wins)
+ 963:         ctrl_30_summary.append(
+ 964:             {
+ 965:                 **row,
+ 966:                 "seed_auc_std": round(float(statistics.stdev(aucs)), 6),
+ 967:                 "seed_auc_min": round(float(min(aucs)), 6),
+ 968:                 "seed_auc_max": round(float(max(aucs)), 6),
+ 969:                 "seed_auc_iqr": round(float(quants[2] - quants[0]), 6),
+ 970:                 "seed_auc_wins": wins,
+ 971:                 "seed_auc_ties": c_ties,
+ 972:                 "seed_auc_losses": losses,
+ 973:             }
+ 974:         )
+ 975:
+ 976:     e3_cost_rows: list[dict[str, Any]] = []
+ 977:     for strat, cfg_label in (("S1", "MR"), ("S2_ctrl", "B3_ctrl"), ("S2", "B3")):
+ 978:         ct = ctrl_cost_totals[strat]
+ 979:         checks = ct["test_checks"] if ct["test_checks"] > 0 else 1.0
+ 980:         tot_sr = ct["save_ops"] + ct["restore_ops"]
+ 981:         e3_cost_rows.append(
+ 982:             {
+ 983:                 "strategy": strat,
+ 984:                 "config_label": cfg_label,
+ 985:                 "n_mutants": n_valid,
+ 986:                 "n_seeds": len(sens_seeds),
+ 987:                 "total_test_checks": int(ct["test_checks"]),
+ 988:                 "total_workflow_executions": int(ct["workflow_executions"]),
+ 989:                 "total_executed_steps": int(ct["executed_steps"]),
+ 990:                 "total_save_ops": int(ct["save_ops"]),
+ 991:                 "total_restore_ops": int(ct["restore_ops"]),
+ 992:                 "total_save_restore_ops": int(tot_sr),
+ 993:                 "total_elapsed_ms": round(ct["elapsed_ms"], 3),
+ 994:                 "mean_checks_per_mutant_seed": round(ct["test_checks"] / (n_valid * len(sens_seeds)), 2),
+ 995:                 "mean_wf_execs_per_check": round(ct["workflow_executions"] / checks, 3),
+ 996:                 "mean_steps_per_check": round(ct["executed_steps"] / checks, 3),
+ 997:                 "mean_save_restore_per_check": round(tot_sr / checks, 3),
+ 998:                 "mean_rtk_censored": round(float(statistics.mean(ctrl_rtk_cens[strat])), 2),
+ 999:             }
+1000:         )
+1001:
+1002:     # Persist outputs idempotently
+1003:     rewrite_runs_csv_for_exp(runs_out_path, "E3", e3_records)
+1004:
 1005:     _write_csv(
-1006:         tables_dir / "e3_stats.csv",
-1007:         E3_STATS_COLUMNS,
-1008:         [[r[c] for c in E3_STATS_COLUMNS] for r in stats_rows],
+1006:         tables_dir / "e3.csv",
+1007:         E3_SUMMARY_COLUMNS,
+1008:         [[r[c] for c in E3_SUMMARY_COLUMNS] for r in summary_rows],
 1009:     )
 1010:     _write_csv(
-1011:         tables_dir / "e3_sensitivity_30seeds.csv",
-1012:         E3_SENS_SUMMARY_COLUMNS,
-1013:         [[r[c] for c in E3_SENS_SUMMARY_COLUMNS] for r in sens_summary],
+1011:         tables_dir / "e3_by_mutant.csv",
+1012:         E3_BY_MUTANT_COLUMNS,
+1013:         [[r[c] for c in E3_BY_MUTANT_COLUMNS] for r in by_mutant_rows],
 1014:     )
 1015:     _write_csv(
-1016:         tables_dir / "e3_sensitivity_by_mutant.csv",
-1017:         E3_BY_MUTANT_COLUMNS,
-1018:         [[r[c] for c in E3_BY_MUTANT_COLUMNS] for r in sens_by_mutant],
+1016:         tables_dir / "e3_stats.csv",
+1017:         E3_STATS_COLUMNS,
+1018:         [[r[c] for c in E3_STATS_COLUMNS] for r in stats_rows],
 1019:     )
 1020:     _write_csv(
-1021:         tables_dir / "e3_sensitivity_by_seed.csv",
-1022:         E3_SENS_BY_SEED_COLUMNS,
-1023:         [[r[c] for c in E3_SENS_BY_SEED_COLUMNS] for r in sens_by_seed],
+1021:         tables_dir / "e3_sensitivity_30seeds.csv",
+1022:         E3_SENS_SUMMARY_COLUMNS,
+1023:         [[r[c] for c in E3_SENS_SUMMARY_COLUMNS] for r in sens_summary],
 1024:     )
 1025:     _write_csv(
-1026:         tables_dir / "e3_sensitivity_stats.csv",
-1027:         E3_STATS_COLUMNS,
-1028:         [[r[c] for c in E3_STATS_COLUMNS] for r in sens_stats],
+1026:         tables_dir / "e3_sensitivity_by_mutant.csv",
+1027:         E3_BY_MUTANT_COLUMNS,
+1028:         [[r[c] for c in E3_BY_MUTANT_COLUMNS] for r in sens_by_mutant],
 1029:     )
 1030:     _write_csv(
-1031:         tables_dir / "e3_controlled_5seeds.csv",
-1032:         E3_SUMMARY_COLUMNS,
-1033:         [[r[c] for c in E3_SUMMARY_COLUMNS] for r in ctrl_5_summary],
+1031:         tables_dir / "e3_sensitivity_by_seed.csv",
+1032:         E3_SENS_BY_SEED_COLUMNS,
+1033:         [[r[c] for c in E3_SENS_BY_SEED_COLUMNS] for r in sens_by_seed],
 1034:     )
 1035:     _write_csv(
-1036:         tables_dir / "e3_controlled_30seeds.csv",
-1037:         E3_SENS_SUMMARY_COLUMNS,
-1038:         [[r[c] for c in E3_SENS_SUMMARY_COLUMNS] for r in ctrl_30_summary],
+1036:         tables_dir / "e3_sensitivity_stats.csv",
+1037:         E3_STATS_COLUMNS,
+1038:         [[r[c] for c in E3_STATS_COLUMNS] for r in sens_stats],
 1039:     )
 1040:     _write_csv(
-1041:         tables_dir / "e3_controlled_by_mutant.csv",
-1042:         E3_BY_MUTANT_COLUMNS,
-1043:         [[r[c] for c in E3_BY_MUTANT_COLUMNS] for r in ctrl_30_by_mutant],
+1041:         tables_dir / "e3_controlled_5seeds.csv",
+1042:         E3_SUMMARY_COLUMNS,
+1043:         [[r[c] for c in E3_SUMMARY_COLUMNS] for r in ctrl_5_summary],
 1044:     )
 1045:     _write_csv(
-1046:         tables_dir / "e3_controlled_by_seed.csv",
-1047:         E3_SENS_BY_SEED_COLUMNS,
-1048:         [[r[c] for c in E3_SENS_BY_SEED_COLUMNS] for r in ctrl_by_seed_rows],
+1046:         tables_dir / "e3_controlled_30seeds.csv",
+1047:         E3_SENS_SUMMARY_COLUMNS,
+1048:         [[r[c] for c in E3_SENS_SUMMARY_COLUMNS] for r in ctrl_30_summary],
 1049:     )
 1050:     _write_csv(
-1051:         tables_dir / "e3_controlled_stats.csv",
-1052:         E3_STATS_COLUMNS,
-1053:         [[r[c] for c in E3_STATS_COLUMNS] for r in (ctrl_5_stats + ctrl_30_stats)],
+1051:         tables_dir / "e3_controlled_by_mutant.csv",
+1052:         E3_BY_MUTANT_COLUMNS,
+1053:         [[r[c] for c in E3_BY_MUTANT_COLUMNS] for r in ctrl_30_by_mutant],
 1054:     )
 1055:     _write_csv(
-1056:         tables_dir / "e3_cost_comparison.csv",
-1057:         E3_COST_COLUMNS,
-1058:         [[r[c] for c in E3_COST_COLUMNS] for r in e3_cost_rows],
+1056:         tables_dir / "e3_controlled_by_seed.csv",
+1057:         E3_SENS_BY_SEED_COLUMNS,
+1058:         [[r[c] for c in E3_SENS_BY_SEED_COLUMNS] for r in ctrl_by_seed_rows],
 1059:     )
-1060: 
-1061:     s2_ctrl_5_row = next(r for r in ctrl_5_summary if r["strategy"] == "S2_ctrl")
-1062:     plot_e3_kill_curve(
-1063:         summary_rows=[*summary_rows, s2_ctrl_5_row],
-1064:         seed_curves={**seed_curves, "S2_ctrl": ctrl_5_curves["S2_ctrl"]},
-1065:         checkpoints=checkpoints,
-1066:         out_pdf=figs_dir / "e3_kill_curve.pdf",
-1067:         out_png=figs_dir / "e3_kill_curve.png",
-1068:     )
-1069: 
-1070:     return {
-1071:         "n_valid_mutants": len(valid_mutants),
-1072:         "n_seeds": len(seeds),
-1073:         "n_sensitivity_seeds": len(sens_seeds),
-1074:         "n_records": len(e3_records),
-1075:         "summary_rows": summary_rows,
-1076:         "by_mutant_rows": by_mutant_rows,
-1077:         "stats_rows": stats_rows,
-1078:         "sens_summary_rows": sens_summary,
-1079:         "sens_by_mutant_rows": sens_by_mutant,
-1080:         "sens_by_seed_rows": sens_by_seed,
-1081:         "sens_stats_rows": sens_stats,
-1082:         "ctrl_5_summary_rows": ctrl_5_summary,
-1083:         "ctrl_30_summary_rows": ctrl_30_summary,
-1084:         "ctrl_stats_rows": ctrl_5_stats + ctrl_30_stats,
-1085:         "e3_cost_rows": e3_cost_rows,
-1086:         "seed_curves": seed_curves,
-1087:     }
-1088: 
-1089: 
-1090: def _print_summary(result: dict[str, Any], runs_out_path: Path, tables_dir: Path, figs_dir: Path) -> None:
-1091:     print(
-1092:         f"[E3] Completed {result['n_valid_mutants']} mutants x {result['n_seeds']} seeds "
-1093:         f"({result['n_records']} run records -> {runs_out_path})"
-1094:     )
-1095:     print("-" * 108)
-1096:     print(
-1097:         f"{'Strat':<6} {'Cfg':<4} {'kr@10':>7} {'kr@25':>7} {'kr@50':>7} {'kr@100':>8} "
-1098:         f"{'kr@300':>8} {'AUC':>8} {'MedMutRTK':>10} {'PoolMedRTK':>11}"
-1099:     )
-1100:     print("-" * 108)
-1101:     for r in result["summary_rows"]:
-1102:         print(
-1103:             f"{r['strategy']:<6} {r['config_label']:<4} {r['kr_10']:>7.4f} {r['kr_25']:>7.4f} "
-1104:             f"{r['kr_50']:>7.4f} {r['kr_100']:>8.4f} {r['kr_300']:>8.4f} {r['auc_norm']:>8.4f} "
-1105:             f"{r['median_mutant_rtk']:>10.2f} {r['pooled_median_rtk']:>11.2f}"
-1106:         )
-1107:     print("-" * 108)
-1108:     print("[E3] Statistical Tests (S1 vs S2, Holm-adjusted over 2 primary metrics):")
-1109:     for r in result["stats_rows"]:
-1110:         print(
-1111:             f"  - {r['metric']:<14}: S1={r['s1_mean']:.4f} vs S2={r['s2_mean']:.4f}, "
-1112:             f"W={r['wilcoxon_stat']:.2f}, p_raw={r['p_value']:.6g}, p_holm={r['p_value_holm']:.6g}, "
-1113:             f"A12={r['a12']:.4f} (trend>=0.56? {bool(r['meets_trend_threshold'])}, >=0.64? {bool(r['meets_a12_threshold'])})"
-1114:         )
-1115:     print(f"[E3] {result['n_sensitivity_seeds']}-Seed Sensitivity (S1 vs S2):")
-1116:     for r in result["sens_summary_rows"]:
-1117:         print(
-1118:             f"  - {r['strategy']} ({r['config_label']}): kr@10={r['kr_10']:.4f}, kr@25={r['kr_25']:.4f}, "
-1119:             f"kr@300={r['kr_300']:.4f}, AUC={r['auc_norm']:.4f} (std={r['seed_auc_std']:.4f}, "
-1120:             f"W/T/L={r['seed_auc_wins']}/{r['seed_auc_ties']}/{r['seed_auc_losses']})"
-1121:         )
-1122:     for r in result["sens_stats_rows"]:
-1123:         print(
-1124:             f"  - {r['metric']:<14}: p_raw={r['p_value']:.6g}, p_holm={r['p_value_holm']:.6g}, "
-1125:             f"A12={r['a12']:.4f}, sig005={bool(r['significant_005'])}"
-1126:         )
-1127:     print(f"[E3] Outputs -> {tables_dir}/e3*.csv & {figs_dir}/e3_kill_curve.pdf")
-1128: 
-1129: 
-1130: def main() -> None:
-1131:     parser = argparse.ArgumentParser(description="Run Experiment E3 (RQ3: S1 stratified vs. S2 random cut).")
-1132:     parser.add_argument("--config", type=Path, default=Path("configs/freeze.yaml"))
-1133:     parser.add_argument("--out", type=Path, default=Path("data/runs.csv"))
-1134:     parser.add_argument("--tables-dir", type=Path, default=Path("tables"))
-1135:     parser.add_argument("--figs-dir", type=Path, default=Path("figs"))
-1136:     args = parser.parse_args()
-1137: 
-1138:     result = run_e3(args.config, args.out, args.tables_dir, args.figs_dir)
-1139:     _print_summary(result, args.out, args.tables_dir, args.figs_dir)
-1140: 
-1141: 
-1142: if __name__ == "__main__":
-1143:     main()
+1060:     _write_csv(
+1061:         tables_dir / "e3_controlled_stats.csv",
+1062:         E3_STATS_COLUMNS,
+1063:         [[r[c] for c in E3_STATS_COLUMNS] for r in (ctrl_5_stats + ctrl_30_stats)],
+1064:     )
+1065:     _write_csv(
+1066:         tables_dir / "e3_cost_comparison.csv",
+1067:         E3_COST_COLUMNS,
+1068:         [[r[c] for c in E3_COST_COLUMNS] for r in e3_cost_rows],
+1069:     )
+1070:
+1071:     s2_ctrl_5_row = next(r for r in ctrl_5_summary if r["strategy"] == "S2_ctrl")
+1072:     plot_e3_kill_curve(
+1073:         summary_rows=[*summary_rows, s2_ctrl_5_row],
+1074:         seed_curves={**seed_curves, "S2_ctrl": ctrl_5_curves["S2_ctrl"]},
+1075:         checkpoints=checkpoints,
+1076:         out_pdf=figs_dir / "e3_kill_curve.pdf",
+1077:         out_png=figs_dir / "e3_kill_curve.png",
+1078:     )
+1079:
+1080:     return {
+1081:         "n_valid_mutants": len(valid_mutants),
+1082:         "n_seeds": len(seeds),
+1083:         "n_sensitivity_seeds": len(sens_seeds),
+1084:         "n_records": len(e3_records),
+1085:         "summary_rows": summary_rows,
+1086:         "by_mutant_rows": by_mutant_rows,
+1087:         "stats_rows": stats_rows,
+1088:         "sens_summary_rows": sens_summary,
+1089:         "sens_by_mutant_rows": sens_by_mutant,
+1090:         "sens_by_seed_rows": sens_by_seed,
+1091:         "sens_stats_rows": sens_stats,
+1092:         "ctrl_5_summary_rows": ctrl_5_summary,
+1093:         "ctrl_30_summary_rows": ctrl_30_summary,
+1094:         "ctrl_stats_rows": ctrl_5_stats + ctrl_30_stats,
+1095:         "e3_cost_rows": e3_cost_rows,
+1096:         "seed_curves": seed_curves,
+1097:     }
+1098:
+1099:
+1100: def _print_summary(result: dict[str, Any], runs_out_path: Path, tables_dir: Path, figs_dir: Path) -> None:
+1101:     print(
+1102:         f"[E3] Completed {result['n_valid_mutants']} mutants x {result['n_seeds']} seeds "
+1103:         f"({result['n_records']} run records -> {runs_out_path})"
+1104:     )
+1105:     print("-" * 108)
+1106:     print(
+1107:         f"{'Strat':<6} {'Cfg':<4} {'kr@10':>7} {'kr@25':>7} {'kr@50':>7} {'kr@100':>8} "
+1108:         f"{'kr@300':>8} {'AUC':>8} {'MedMutRTK':>10} {'PoolMedRTK':>11}"
+1109:     )
+1110:     print("-" * 108)
+1111:     for r in result["summary_rows"]:
+1112:         print(
+1113:             f"{r['strategy']:<6} {r['config_label']:<4} {r['kr_10']:>7.4f} {r['kr_25']:>7.4f} "
+1114:             f"{r['kr_50']:>7.4f} {r['kr_100']:>8.4f} {r['kr_300']:>8.4f} {r['auc_norm']:>8.4f} "
+1115:             f"{r['median_mutant_rtk']:>10.2f} {r['pooled_median_rtk']:>11.2f}"
+1116:         )
+1117:     print("-" * 108)
+1118:     print("[E3] Statistical Tests (S1 vs S2, Holm-adjusted over 2 primary metrics):")
+1119:     for r in result["stats_rows"]:
+1120:         print(
+1121:             f"  - {r['metric']:<14}: S1={r['s1_mean']:.4f} vs S2={r['s2_mean']:.4f}, "
+1122:             f"W={r['wilcoxon_stat']:.2f}, p_raw={r['p_value']:.6g}, p_holm={r['p_value_holm']:.6g}, "
+1123:             f"A12={r['a12']:.4f} (trend>=0.56? {bool(r['meets_trend_threshold'])}, >=0.64? {bool(r['meets_a12_threshold'])})"
+1124:         )
+1125:     print(f"[E3] {result['n_sensitivity_seeds']}-Seed Sensitivity (S1 vs S2):")
+1126:     for r in result["sens_summary_rows"]:
+1127:         print(
+1128:             f"  - {r['strategy']} ({r['config_label']}): kr@10={r['kr_10']:.4f}, kr@25={r['kr_25']:.4f}, "
+1129:             f"kr@300={r['kr_300']:.4f}, AUC={r['auc_norm']:.4f} (std={r['seed_auc_std']:.4f}, "
+1130:             f"W/T/L={r['seed_auc_wins']}/{r['seed_auc_ties']}/{r['seed_auc_losses']})"
+1131:         )
+1132:     for r in result["sens_stats_rows"]:
+1133:         print(
+1134:             f"  - {r['metric']:<14}: p_raw={r['p_value']:.6g}, p_holm={r['p_value_holm']:.6g}, "
+1135:             f"A12={r['a12']:.4f}, sig005={bool(r['significant_005'])}"
+1136:         )
+1137:     print(f"[E3] Outputs -> {tables_dir}/e3*.csv & {figs_dir}/e3_kill_curve.pdf")
+1138:
+1139:
+1140: def main() -> None:
+1141:     parser = argparse.ArgumentParser(description="Run Experiment E3 (RQ3: S1 stratified vs. S2 random cut).")
+1142:     parser.add_argument("--config", type=Path, default=Path("configs/freeze.yaml"))
+1143:     parser.add_argument("--out", type=Path, default=Path("data/runs.csv"))
+1144:     parser.add_argument("--tables-dir", type=Path, default=Path("tables"))
+1145:     parser.add_argument("--figs-dir", type=Path, default=Path("figs"))
+1146:     args = parser.parse_args()
+1147:
+1148:     result = run_e3(args.config, args.out, args.tables_dir, args.figs_dir)
+1149:     _print_summary(result, args.out, args.tables_dir, args.figs_dir)
+1150:
+1151:
+1152: if __name__ == "__main__":
+1153:     main()
 ```
 ### 5.4. Tầng 4 (Đỉnh 2) — Kiểm chứng Bất biến Thứ hạng Đa Hạt giống Toàn cục (`exp/e3_stress.py`)
 
@@ -2236,17 +2252,17 @@ Liên kết nguồn: [`../exp/e3_stress.py`](../../exp/e3_stress.py)
 
 ```python
    1: """Multi-seed E2/E3 ranking stability stress harness across all seven methods (MR, B3_ctrl, B3, B5, B4, B2, B1)."""
-   2: 
+   2:
    3: from __future__ import annotations
-   4: 
+   4:
    5: import argparse
    6: import csv
    7: from pathlib import Path
    8: import statistics
    9: from typing import Any
-  10: 
+  10:
   11: import yaml
-  12: 
+  12:
   13: from base.baselines import evaluate_config_on_target, execute_mr_schedule
   14: from exp.e3 import compute_normalized_auc
   15: from exp.stats import holm_step_down, vargha_delaney_a12, wilcoxon_paired
@@ -2254,7 +2270,7 @@ Liên kết nguồn: [`../exp/e3_stress.py`](../../exp/e3_stress.py)
   17: from gen.inputs import generate_inputs
   18: from gen.schedules import generate_s1_schedules, generate_s2_controlled_schedules, generate_s2_schedules
   19: from mut.filter import screen_all_mutants
-  20: 
+  20:
   21: MULTISEED_RANKING_COLUMNS: tuple[str, ...] = (
   22:     "seed",
   23:     "mr_killed",
@@ -2282,8 +2298,8 @@ Liên kết nguồn: [`../exp/e3_stress.py`](../../exp/e3_stress.py)
   45:     "p_holm_mr_vs_b4",
   46:     "strict_kill_rank_holds",
   47: )
-  48: 
-  49: 
+  48:
+  49:
   50: def _run_schedule_strategy(
   51:     schedules: list[Any],
   52:     bf: Any,
@@ -2294,8 +2310,8 @@ Liên kết nguồn: [`../exp/e3_stress.py`](../../exp/e3_stress.py)
   57:         if execute_mr_schedule(sched, backend_factory=bf, session_factory=sf, norm_level=norm_level).killed:
   58:             return 1, idx_r
   59:     return 0, 0
-  60: 
-  61: 
+  60:
+  61:
 ```
 **Giải thích từng dòng :**
 
@@ -2319,7 +2335,7 @@ Liên kết nguồn: [`../exp/e3_stress.py`](../../exp/e3_stress.py)
   69:     with config_path.open("r", encoding="utf-8") as handle:
   70:         cfg = yaml.safe_load(handle)
   71:     validate_cuts_against_config(cfg)
-  72: 
+  72:
   73:     base_seed = int(cfg["base_seed"])
   74:     budget = int(cfg.get("e3_budget_per_mutant", 300))
   75:     checkpoints = [int(c) for c in cfg.get("e3_checkpoints", [10, 25, 50, 100, 300])]
@@ -2329,14 +2345,14 @@ Liên kết nguồn: [`../exp/e3_stress.py`](../../exp/e3_stress.py)
   79:     seeds = [int(s) for s in cfg.get("e3_sensitivity_seeds", [101 * i for i in range(1, 31)])]
   80:     if max_seeds is not None:
   81:         seeds = seeds[:max_seeds]
-  82: 
+  82:
   83:     _, valid_mutants = screen_all_mutants(n_inputs=n_screen, base_seed=base_seed, norm_level=norm_level)
   84:     n_valid = len(valid_mutants)
   85:     inputs_by_wf = {
   86:         "A": generate_inputs("A", n_eval, seed=base_seed + 2100),
   87:         "B": generate_inputs("B", n_eval, seed=base_seed + 2200),
   88:     }
-  89: 
+  89:
   90:     # B1 is deterministic across schedule seeds on the fixed evaluation inputs.
   91:     b1_kill_vec: list[float] = []
   92:     for spec in valid_mutants:
@@ -2353,13 +2369,13 @@ Liên kết nguồn: [`../exp/e3_stress.py`](../../exp/e3_stress.py)
  103:         )
  104:         b1_kill_vec.append(float(out_b1.killed))
  105:     b1_killed_total = int(sum(b1_kill_vec))
- 106: 
+ 106:
  107:     rows: list[dict[str, Any]] = []
  108:     for seed in seeds:
  109:         s1_scheds = {wf: generate_s1_schedules(wf, inputs_by_wf[wf], budget=budget, seed=seed) for wf in ("A", "B")}
  110:         s2_ctrl_scheds = {wf: generate_s2_controlled_schedules(wf, inputs_by_wf[wf], budget=budget, seed=seed) for wf in ("A", "B")}
  111:         s2_scheds = {wf: generate_s2_schedules(wf, inputs_by_wf[wf], budget=budget, seed=seed) for wf in ("A", "B")}
- 112: 
+ 112:
  113:         mr_kills: list[float] = []
  114:         mr_rtks: list[int] = []
  115:         b3_ctrl_kills: list[float] = []
@@ -2369,23 +2385,23 @@ Liên kết nguồn: [`../exp/e3_stress.py`](../../exp/e3_stress.py)
  119:         b5_kills: list[float] = []
  120:         b4_kills: list[float] = []
  121:         b2_kills: list[float] = []
- 122: 
+ 122:
  123:         for spec in valid_mutants:
  124:             bf, sf = spec.make_factories()
  125:             wf = spec.workflow
- 126: 
+ 126:
  127:             k_mr, rtk_mr = _run_schedule_strategy(s1_scheds[wf], bf, sf, norm_level)
  128:             mr_kills.append(float(k_mr))
  129:             mr_rtks.append(rtk_mr if k_mr else budget + 1)
- 130: 
+ 130:
  131:             k_b3c, rtk_b3c = _run_schedule_strategy(s2_ctrl_scheds[wf], bf, sf, norm_level)
  132:             b3_ctrl_kills.append(float(k_b3c))
  133:             b3_ctrl_rtks.append(rtk_b3c if k_b3c else budget + 1)
- 134: 
+ 134:
  135:             k_b3, rtk_b3 = _run_schedule_strategy(s2_scheds[wf], bf, sf, norm_level)
  136:             b3_kills.append(float(k_b3))
  137:             b3_rtks.append(rtk_b3 if k_b3 else budget + 1)
- 138: 
+ 138:
  139:             out_b5 = evaluate_config_on_target(
  140:                 config_name="B5",
  141:                 workflow_id=wf,
@@ -2397,7 +2413,7 @@ Liên kết nguồn: [`../exp/e3_stress.py`](../../exp/e3_stress.py)
  147:                 norm_level=norm_level,
  148:             )
  149:             b5_kills.append(float(out_b5.killed))
- 150: 
+ 150:
  151:             out_b4 = evaluate_config_on_target(
  152:                 config_name="B4",
  153:                 workflow_id=wf,
@@ -2409,7 +2425,7 @@ Liên kết nguồn: [`../exp/e3_stress.py`](../../exp/e3_stress.py)
  159:                 norm_level=norm_level,
  160:             )
  161:             b4_kills.append(float(out_b4.killed))
- 162: 
+ 162:
  163:             out_b2 = evaluate_config_on_target(
  164:                 config_name="B2",
  165:                 workflow_id=wf,
@@ -2421,14 +2437,14 @@ Liên kết nguồn: [`../exp/e3_stress.py`](../../exp/e3_stress.py)
  171:                 norm_level=norm_level,
  172:             )
  173:             b2_kills.append(float(out_b2.killed))
- 174: 
+ 174:
  175:         mr_killed = int(sum(mr_kills))
  176:         b3_ctrl_killed = int(sum(b3_ctrl_kills))
  177:         b3_killed = int(sum(b3_kills))
  178:         b5_killed = int(sum(b5_kills))
  179:         b4_killed = int(sum(b4_kills))
  180:         b2_killed = int(sum(b2_kills))
- 181: 
+ 181:
 ```
 
 Harness xét đủ bảy phương pháp MR, B3_ctrl, B3, B5, B4, B2 và B1 trên 30 seed. Điều kiện thứ hạng hiện kiểm tra `MR = B3_ctrl = B3 = 34 > B5 > B4 > B2 > B1`. Không còn bỏ qua B5/B3_ctrl trong cờ `strict_kill_rank_holds`. Các cột AUC và RTK vẫn giúp phân biệt các chiến lược cùng đạt 34/34 ở ngân sách cuối.
@@ -2445,17 +2461,17 @@ Harness xét đủ bảy phương pháp MR, B3_ctrl, B3, B5, B4, B2 và B1 trên
  185:         mr_auc = round(compute_normalized_auc(mr_cp, checkpoints, budget), 6)
  186:         b3_ctrl_auc = round(compute_normalized_auc(b3_ctrl_cp, checkpoints, budget), 6)
  187:         b3_auc = round(compute_normalized_auc(b3_cp, checkpoints, budget), 6)
- 188: 
+ 188:
  189:         _, p_b1 = wilcoxon_paired(mr_kills, b1_kill_vec, alternative="two-sided")
  190:         _, p_b2 = wilcoxon_paired(mr_kills, b2_kills, alternative="two-sided")
  191:         _, p_b4 = wilcoxon_paired(mr_kills, b4_kills, alternative="two-sided")
  192:         _, p_b2_holm, p_b4_holm = holm_step_down([p_b1, p_b2, p_b4])
- 193: 
+ 193:
  194:         a12_b1 = round(vargha_delaney_a12(mr_kills, b1_kill_vec), 4)
  195:         a12_b2 = round(vargha_delaney_a12(mr_kills, b2_kills), 4)
  196:         a12_b4 = round(vargha_delaney_a12(mr_kills, b4_kills), 4)
  197:         rank_ok = int(mr_killed == b3_ctrl_killed == b3_killed == n_valid and mr_killed > b5_killed > b4_killed > b2_killed > b1_killed_total)
- 198: 
+ 198:
  199:         row = {
  200:             "seed": seed,
  201:             "mr_killed": mr_killed,
@@ -2484,25 +2500,25 @@ Harness xét đủ bảy phương pháp MR, B3_ctrl, B3, B5, B4, B2 và B1 trên
  224:             "strict_kill_rank_holds": rank_ok,
  225:         }
  226:         rows.append(row)
- 227: 
+ 227:
  228:     out_csv.parent.mkdir(parents=True, exist_ok=True)
  229:     with out_csv.open("w", newline="", encoding="utf-8") as handle:
  230:         writer = csv.writer(handle)
  231:         writer.writerow(MULTISEED_RANKING_COLUMNS)
  232:         for row in rows:
  233:             writer.writerow([row[col] for col in MULTISEED_RANKING_COLUMNS])
- 234: 
+ 234:
  235:     if any(r["strict_kill_rank_holds"] != 1 for r in rows):
  236:         raise AssertionError("Multi-seed ranking invariant MR=B3_ctrl=B3(34) > B5 > B4 > B2 > B1 failed on at least one seed")
- 237: 
+ 237:
  238:     if verbose:
  239:         n_ok = sum(r["strict_kill_rank_holds"] for r in rows)
  240:         print(
  241:             f"[STRESS-E3] Verified {len(rows)} seeds: strict ranking MR=B3_ctrl=B3=34 > B5 > B4 > B2 > B1 held on {n_ok}/{len(rows)} seeds -> {out_csv}"
  242:         )
  243:     return rows
- 244: 
- 245: 
+ 244:
+ 245:
  246: def main() -> None:
  247:     parser = argparse.ArgumentParser(description="Run multi-seed E2/E3 ranking stability stress check.")
  248:     parser.add_argument("--config", type=Path, default=Path("configs/freeze.yaml"))
@@ -2510,8 +2526,8 @@ Harness xét đủ bảy phương pháp MR, B3_ctrl, B3, B5, B4, B2 và B1 trên
  250:     parser.add_argument("--max-seeds", type=int, default=None)
  251:     args = parser.parse_args()
  252:     run_multiseed_ranking(args.config, args.out, max_seeds=args.max_seeds, verbose=True)
- 253: 
- 254: 
+ 253:
+ 254:
  255: if __name__ == "__main__":
  256:     main()
 ```
@@ -2558,16 +2574,14 @@ S2 gốc khác S1 đồng thời về đầu vào, MR, số lần ngắt và cá
 | --- | --- | --- | --- | --- | --- | --- |
 | S1 | 5 | 0.8294 | 1.0 | 1.0 | 1.0 | 0.9762 |
 | S2 | 5 | 0.8059 | 0.9059 | 0.9529 | 1.0 | 0.9631 |
-
 | strategy | n_seeds | kr_25 | kr_300 | auc_norm |
 | --- | --- | --- | --- | --- |
 | S1 | 5 | 1.0 | 1.0 | 0.9762 |
 | S2_ctrl | 5 | 0.9471 | 1.0 | 0.97 |
-
 | strategy | n_seeds | kr_25 | kr_300 | auc_norm | seed_auc_std | seed_auc_wins | seed_auc_ties | seed_auc_losses |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | S1 | 30 | 1.0 | 1.0 | 0.9757 | 0.001221 | 20 | 4 | 6 |
-| S2_ctrl | 30 | 0.948 | 1.0 | 0.9707 | 0.006417 | 6 | 4 | 20 |
+| S2_ctrl | 30 | 0.948 | 1.0 | 0.9707 | 0.006418 | 6 | 4 | 20 |
 
 ### Thống kê và đơn vị phân tích
 
@@ -2578,7 +2592,7 @@ S2 gốc khác S1 đồng thời về đầu vào, MR, số lần ngắt và cá
 | S1 vs S2_ctrl (5 seeds) | kill_rate_50 | 34 | 0.0176 | 0.0 | 0.0412 | 0.33305807 | 0.5441 |
 | S1 vs S2_ctrl (5 seeds) | kill_rate_100 | 34 | 0.0 | -0.1015 | 0.1015 | 1.0 | 0.5 |
 | S1 vs S2_ctrl (5 seeds) | kill_rate_300 | 34 | 0.0 | -0.1015 | 0.1015 | 1.0 | 0.5 |
-| S1 vs S2_ctrl (5 seeds) | auc_norm | 34 | 0.0062 | 0.0012 | 0.0124 | 0.02162057 | 0.5433 |
+| S1 vs S2_ctrl (5 seeds) | auc_norm | 34 | 0.0062 | 0.0012 | 0.0124 | 0.01874954 | 0.5433 |
 | S1 vs S2_ctrl (5 seeds) | mean_rtk | 34 | -1.9588 | -3.8353 | -0.3941 | 0.0350093 | 0.4576 |
 | S1 vs S2_ctrl (30 seeds) | kill_rate_10 | 34 | 0.0049 | -0.0353 | 0.0471 | 1.0 | 0.5303 |
 | S1 vs S2_ctrl (30 seeds) | kill_rate_25 | 34 | 0.052 | 0.0078 | 0.1069 | 0.15373572 | 0.5735 |
@@ -2586,21 +2600,21 @@ S2 gốc khác S1 đồng thời về đầu vào, MR, số lần ngắt và cá
 | S1 vs S2_ctrl (30 seeds) | kill_rate_100 | 34 | 0.0 | -0.1015 | 0.1015 | 1.0 | 0.5 |
 | S1 vs S2_ctrl (30 seeds) | kill_rate_300 | 34 | 0.0 | -0.1015 | 0.1015 | 1.0 | 0.5 |
 | S1 vs S2_ctrl (30 seeds) | auc_norm | 34 | 0.005 | 0.0014 | 0.0091 | 0.02221845 | 0.5467 |
-| S1 vs S2_ctrl (30 seeds) | mean_rtk | 34 | -1.6385 | -2.9797 | -0.5391 | 0.00580723 | 0.4429 |
+| S1 vs S2_ctrl (30 seeds) | mean_rtk | 34 | -1.6382 | -2.9794 | -0.5392 | 0.00580723 | 0.4429 |
 
 Các vector kiểm định ghép cặp có 34 phần tử theo mutant, mỗi phần tử đã tổng hợp trên tập seed tương ứng. Không gọi n=34 trong bảng này là 30 seed độc lập. CI dùng Newcombe khi vector nhị phân, bootstrap ghép cặp 5.000 lần khi không nhị phân. AUC và kill rate ở 300 là họ chỉ tiêu chính, các checkpoint/RTK được hiệu chỉnh trong họ riêng.
 
 Thực nghiệm S1/S2 gốc trên năm seed chưa đạt ý nghĩa sau Holm (p=0,0698). Phân tích 30 seed gốc là hậu nghiệm. Đối chứng S1/S2_ctrl trên 30 seed tăng AUC khoảng 0,0050, Holm p=0,0222 nhưng A12=0,5467, thấp hơn cả ngưỡng xu hướng 0,56. Do đó kết luận là lợi ích phân lớp nhỏ trong tập thí nghiệm.
 
-AUC dùng hình thang qua các checkpoint 10, 25, 50, 100, 300, neo tại (0,0). Trần 0,983333 là đặc tính lưới checkpoint này. Làm tròn theo mutant rồi gộp có thể tạo chênh lệch 0,0001 so với tích phân đường cong trung bình.
+AUC dùng hình thang qua các checkpoint 10, 25, 50, 100, 300, neo tại (0,0). Trần 0,983333 là đặc tính lưới checkpoint này. Code giữ tỷ lệ, AUC và RTK chưa làm tròn để gộp và kiểm định; chỉ làm tròn khi xuất CSV.
 
 ### Chi phí và stress
 
 | strategy | n_seeds | total_test_checks | total_workflow_executions | total_executed_steps | total_save_restore_ops |
 | --- | --- | --- | --- | --- | --- |
-| S1 | 30 | 5321 | 11962 | 53174 | 13986 |
-| S2_ctrl | 30 | 6992 | 15750 | 68641 | 19298 |
-| S2 | 30 | 9968 | 20704 | 88713 | 41420 |
+| S1 | 30 | 5321 | 11962 | 54224 | 16506 |
+| S2_ctrl | 30 | 6992 | 15750 | 69836 | 22710 |
+| S2 | 30 | 9968 | 20704 | 89431 | 42836 |
 
 Harness stress xét đủ MR = B3_ctrl = B3 = 34 > B5 > B4 > B2 > B1 ở 30/30 seed. Đây là thứ hạng kill rate ở ngân sách cuối. AUC/RTK tiếp tục phân biệt các phương pháp cùng đạt 34/34.
 

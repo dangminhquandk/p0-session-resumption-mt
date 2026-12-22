@@ -1,10 +1,16 @@
 # Chương 02: Giải Phẫu Toàn Bộ `exp/e3.py` Từ Dòng 1 Đến Dòng 1143
 
+## Đồng bộ theo code `426dbca`
+
+E2 dùng Exact McNemar theo cặp mutant, RTK chưa phát hiện nhận điểm phạt 301. E3 lấy trung bình theo seed cho từng mutant rồi ghép 34 cặp để kiểm định. Wilcoxon dùng SciPy `method="auto"`, A12 so mọi cặp chéo hai mẫu, bootstrap 5.000 lần lấy mẫu lại mutant. Holm hiệu chỉnh riêng từng họ chỉ số. Tỷ lệ, AUC và RTK được giữ nguyên độ chính xác đến lúc xuất bảng. Pipeline E3 ghi hai golden S2 ở seed đầu, tương ứng hai workflow; các dòng mutant qua 30 seed là đơn vị đánh giá khác với golden.
+
+Các số liệu trong bảng được đối chiếu với CSV hiện hành. Các đoạn mã có liên kết khoảng dòng được cập nhật theo nguồn hiện tại.
+
 > E3 giữ S1/S2 gốc và bổ sung S1/S2_ctrl ghép slot. S2_ctrl giữ đầu vào, MR, số lần ngắt và seed đồng hồ, chỉ đổi cách chọn điểm cắt. Log có 3.062 dòng cho ba cấu hình qua 30 seed và hai golden. Kết quả AUC kiểm soát 30 seed là 0,9757/0,9707 với Holm p=0,0222 và A12=0,5467.
 
 ---
 
-## Tổng quan cấu trúc 1143 dòng của `exp/e3.py` 
+## Tổng quan cấu trúc 1153 dòng của `exp/e3.py`
 
 | source | component | purpose |
 | --- | --- | --- |
@@ -14,19 +20,19 @@
 | [L182–L205](../../../exp/e3.py#L182-L205) | `compute_normalized_auc` | Compute normalized trapezoidal AUC in [0, 1] anchored at (0, 0.0) up to ``budget``. |
 | [L208–L325](../../../exp/e3.py#L208-L325) | `_run_schedules_until_kill_with_cost` | Execute ``schedules`` sequentially until first kill, returning cost metrics too. |
 | [L328–L352](../../../exp/e3.py#L328-L352) | `_run_schedules_until_kill` | Thực hiện chức năng được mô tả trong phần giải phẫu bên dưới. |
-| [L355–L459](../../../exp/e3.py#L355-L459) | `_aggregate_by_mutant_and_summary` | Aggregate per-mutant curves, overall summary rows, and per-seed curves for a seed set. |
-| [L462–L576](../../../exp/e3.py#L462-L576) | `_compute_e3_stats` | Compute paired Wilcoxon, A12, paired bootstrap 95% CI, and Holm-adjusted p-values. |
-| [L579–L703](../../../exp/e3.py#L579-L703) | `_run_e3_sensitivity` | Run multi-seed sensitivity (e.g. 30 seeds) reusing cached frozen seeds. |
-| [L706–L1087](../../../exp/e3.py#L706-L1087) | `run_e3` | S1/S2 gốc, S1/S2_ctrl kiểm soát và ghi log 30 seed. |
-| [L1090–L1127](../../../exp/e3.py#L1090-L1127) | `_print_summary` | Thực hiện chức năng được mô tả trong phần giải phẫu bên dưới. |
-| [L1130–L1139](../../../exp/e3.py#L1130-L1139) | `main` | Thực hiện chức năng được mô tả trong phần giải phẫu bên dưới. |
+| [L355–L463](../../../exp/e3.py#L355-L463) | `_aggregate_by_mutant_and_summary` | Aggregate per-mutant curves, overall summary rows, and per-seed curves for a seed set. |
+| [L470–L584](../../../exp/e3.py#L470-L584) | `_compute_e3_stats` | Compute paired Wilcoxon, A12, paired bootstrap 95% CI, and Holm-adjusted p-values. |
+| [L587–L712](../../../exp/e3.py#L587-L712) | `_run_e3_sensitivity` | Run multi-seed sensitivity (e.g. 30 seeds) reusing cached frozen seeds. |
+| [L715–L1097](../../../exp/e3.py#L715-L1097) | `run_e3` | S1/S2 gốc, S1/S2_ctrl kiểm soát và ghi log 30 seed. |
+| [L1100–L1137](../../../exp/e3.py#L1100-L1137) | `_print_summary` | Thực hiện chức năng được mô tả trong phần giải phẫu bên dưới. |
+| [L1140–L1149](../../../exp/e3.py#L1140-L1149) | `main` | Thực hiện chức năng được mô tả trong phần giải phẫu bên dưới. |
 
 
 ---
 
 ## Khối 1 : Module Docstring & Hệ Thống Import Phân Tầng
 
-### 1. Trích đoạn code gốc ([e3.py:L1-L34](../../../exp/e3.py#L1-L34))
+### 1. Trích đoạn code gốc ([e3.py:L1–L34](../../../exp/e3.py#L1-L34))
 
 
 ```python
@@ -70,7 +76,7 @@ Luồng chính giữ kết quả S1/S2 gốc và thêm S1/S2_ctrl có kiểm so�
 
 ## Khối 2 : Chiến Lược Đánh Giá & 5 Bộ Hằng Số Schema Cột CSV
 
-### 1. Trích đoạn code gốc ([e3.py:L35-L162](../../../exp/e3.py#L35-L162))
+### 1. Trích đoạn code gốc ([e3.py:L35–L162](../../../exp/e3.py#L35-L162))
 
 
 ```python
@@ -205,7 +211,7 @@ E3_STATS_COLUMNS: tuple[str, ...] = (
 ```
 ## Khối 3 : Hàm Phụ Trợ Đọc YAML & Ghi CSV (`_load_config`, `_write_csv`)
 
-### 1. Trích đoạn code gốc ([e3.py:L164-L180](../../../exp/e3.py#L164-L180))
+### 1. Trích đoạn code gốc ([e3.py:L164–L180](../../../exp/e3.py#L164-L180))
 
 
 ```python
@@ -236,7 +242,7 @@ def _write_csv(path: Path, columns: tuple[str, ...], rows: list[list[Any]]) -> N
 
 ## Khối 4 : Hàm Tính Tích Phân Hình Thang Chuẩn Hóa (`compute_normalized_auc`)
 
-### 1. Trích đoạn code gốc ([e3.py:L182-L205](../../../exp/e3.py#L182-L205))
+### 1. Trích đoạn code gốc ([e3.py:L182–L205](../../../exp/e3.py#L182-L205))
 
 
 ```python
@@ -286,7 +292,7 @@ $$
 
 ## Khối 5 : Bộ Thực Thi Dừng Sớm Ngay Lần Diệt Đầu Tiên (`_run_schedules_until_kill`)
 
-### 1. Trích đoạn code gốc ([e3.py:L208-L352](../../../exp/e3.py#L208-L352))
+### 1. Trích đoạn code gốc ([e3.py:L208–L352](../../../exp/e3.py#L208-L352))
 
 
 ```python
@@ -438,7 +444,7 @@ def _run_schedules_until_kill(
 ```
 ## Khối 6 : Tổng Hợp Theo Mutant, Đường Cong Gộp & Dải Bao Theo Seed (`_aggregate_by_mutant_and_summary`)
 
-### 1. Trích đoạn code gốc ([e3.py:L355-L459](../../../exp/e3.py#L355-L459))
+### 1. Trích đoạn code gốc ([e3.py:L355–L463](../../../exp/e3.py#L355-L463))
 
 
 ```python
@@ -457,19 +463,20 @@ def _aggregate_by_mutant_and_summary(
         mid = spec.mutant_id
         for strat, _ in strategies:
             seed_pairs = outcomes[strat][mid]
-            cp_rates: list[float] = []
+            cp_rates_raw: list[float] = []
             for cp in checkpoints:
                 rate = sum(1.0 for k, r in seed_pairs if k == 1 and 1 <= r <= cp) / float(n_seeds)
-                cp_rates.append(round(rate, 4))
+                cp_rates_raw.append(rate)
 
-            for idx in range(len(cp_rates) - 1):
-                if cp_rates[idx] > cp_rates[idx + 1]:
+            for idx in range(len(cp_rates_raw) - 1):
+                if cp_rates_raw[idx] > cp_rates_raw[idx + 1]:
                     raise AssertionError(
-                        f"Non-monotonic kill curve for {mid} ({strat}): {cp_rates}"
+                        f"Non-monotonic kill curve for {mid} ({strat}): {cp_rates_raw}"
                     )
 
-            auc_val = round(compute_normalized_auc(cp_rates, checkpoints, budget), 6)
+            auc_raw = compute_normalized_auc(cp_rates_raw, checkpoints, budget)
             censored_rtks = [r if k == 1 else budget + 1 for k, r in seed_pairs]
+            mean_rtk_raw = float(statistics.mean(censored_rtks))
 
             row = {
                 "mutant_id": mid,
@@ -477,16 +484,19 @@ def _aggregate_by_mutant_and_summary(
                 "workflow": spec.workflow,
                 "fault_class": spec.fault_class,
                 "strategy": strat,
-                "kr_10": cp_rates[0],
-                "kr_25": cp_rates[1],
-                "kr_50": cp_rates[2],
-                "kr_100": cp_rates[3],
-                "kr_300": cp_rates[4],
-                "auc_norm": auc_val,
+                "kr_10": round(cp_rates_raw[0], 4),
+                "kr_25": round(cp_rates_raw[1], 4),
+                "kr_50": round(cp_rates_raw[2], 4),
+                "kr_100": round(cp_rates_raw[3], 4),
+                "kr_300": round(cp_rates_raw[4], 4),
+                "auc_norm": round(auc_raw, 6),
                 "median_runs_to_kill": round(float(statistics.median(censored_rtks)), 2),
-                "mean_runs_to_kill": round(float(statistics.mean(censored_rtks)), 2),
+                "mean_runs_to_kill": round(mean_rtk_raw, 2),
                 "min_runs_to_kill": int(min(censored_rtks)),
                 "max_runs_to_kill": int(max(censored_rtks)),
+                "_kr_raw": dict(zip(checkpoints, cp_rates_raw)),
+                "_auc_raw": auc_raw,
+                "_mean_rtk_raw": mean_rtk_raw,
             }
             by_mutant_rows.append(row)
             by_mutant_lookup[(strat, mid)] = row
@@ -497,15 +507,15 @@ def _aggregate_by_mutant_and_summary(
 
     for strat, cfg_label in strategies:
         strat_rows = [by_mutant_lookup[(strat, m.mutant_id)] for m in valid_mutants]
-        mean_cp_rates = [
-            round(float(statistics.mean(r[f"kr_{cp}"] for r in strat_rows)), 4)
+        mean_cp_rates_raw = [
+            float(statistics.mean(r["_kr_raw"][cp] for r in strat_rows))
             for cp in checkpoints
         ]
-        for idx in range(len(mean_cp_rates) - 1):
-            if mean_cp_rates[idx] > mean_cp_rates[idx + 1]:
-                raise AssertionError(f"Non-monotonic aggregate curve for {strat}: {mean_cp_rates}")
+        for idx in range(len(mean_cp_rates_raw) - 1):
+            if mean_cp_rates_raw[idx] > mean_cp_rates_raw[idx + 1]:
+                raise AssertionError(f"Non-monotonic aggregate curve for {strat}: {mean_cp_rates_raw}")
 
-        auc_agg = round(compute_normalized_auc(mean_cp_rates, checkpoints, budget), 4)
+        auc_agg = round(compute_normalized_auc(mean_cp_rates_raw, checkpoints, budget), 4)
         pooled_rtks = [
             (r if k == 1 else budget + 1)
             for m in valid_mutants
@@ -519,14 +529,14 @@ def _aggregate_by_mutant_and_summary(
                 "n_mutants": n_valid,
                 "n_seeds": n_seeds,
                 "budget": budget,
-                "kr_10": mean_cp_rates[0],
-                "kr_25": mean_cp_rates[1],
-                "kr_50": mean_cp_rates[2],
-                "kr_100": mean_cp_rates[3],
-                "kr_300": mean_cp_rates[4],
+                "kr_10": round(mean_cp_rates_raw[0], 4),
+                "kr_25": round(mean_cp_rates_raw[1], 4),
+                "kr_50": round(mean_cp_rates_raw[2], 4),
+                "kr_100": round(mean_cp_rates_raw[3], 4),
+                "kr_300": round(mean_cp_rates_raw[4], 4),
                 "auc_norm": auc_agg,
                 "median_mutant_rtk": round(float(statistics.median(r["median_runs_to_kill"] for r in strat_rows)), 2),
-                "mean_mutant_rtk": round(float(statistics.mean(r["mean_runs_to_kill"] for r in strat_rows)), 2),
+                "mean_mutant_rtk": round(float(statistics.mean(pooled_rtks)), 2),
                 "pooled_median_rtk": round(float(statistics.median(pooled_rtks)), 2),
             }
         )
@@ -553,7 +563,7 @@ Tầng thứ nhất tổng hợp tỷ lệ phát hiện và RTK của từng mut
 
 ## Khối 7 : Kiểm Định Thống Kê Cặp Khóa Chặt Đúng 2 Chỉ Số Chính (`_compute_e3_stats`)
 
-### 1. Trích đoạn code gốc ([e3.py:L462-L576](../../../exp/e3.py#L462-L576))
+### 1. Trích đoạn code gốc ([e3.py:L470–L584](../../../exp/e3.py#L470-L584))
 
 
 ```python
@@ -576,8 +586,8 @@ def _compute_e3_stats(
             metrics.append(
                 (
                     f"kill_rate_{cp}",
-                    [float(by_mutant_lookup[(s1_key, m.mutant_id)][f"kr_{cp}"]) for m in valid_mutants],
-                    [float(by_mutant_lookup[(s2_key, m.mutant_id)][f"kr_{cp}"]) for m in valid_mutants],
+                    [float(by_mutant_lookup[(s1_key, m.mutant_id)]["_kr_raw"][cp]) for m in valid_mutants],
+                    [float(by_mutant_lookup[(s2_key, m.mutant_id)]["_kr_raw"][cp]) for m in valid_mutants],
                     False,
                 )
             )
@@ -585,14 +595,14 @@ def _compute_e3_stats(
         [
             (
                 "kill_rate_300",
-                [float(by_mutant_lookup[(s1_key, m.mutant_id)]["kr_300"]) for m in valid_mutants],
-                [float(by_mutant_lookup[(s2_key, m.mutant_id)]["kr_300"]) for m in valid_mutants],
+                [float(by_mutant_lookup[(s1_key, m.mutant_id)]["_kr_raw"][300]) for m in valid_mutants],
+                [float(by_mutant_lookup[(s2_key, m.mutant_id)]["_kr_raw"][300]) for m in valid_mutants],
                 True,
             ),
             (
                 "auc_norm",
-                [float(by_mutant_lookup[(s1_key, m.mutant_id)]["auc_norm"]) for m in valid_mutants],
-                [float(by_mutant_lookup[(s2_key, m.mutant_id)]["auc_norm"]) for m in valid_mutants],
+                [float(by_mutant_lookup[(s1_key, m.mutant_id)]["_auc_raw"]) for m in valid_mutants],
+                [float(by_mutant_lookup[(s2_key, m.mutant_id)]["_auc_raw"]) for m in valid_mutants],
                 True,
             ),
         ]
@@ -601,8 +611,8 @@ def _compute_e3_stats(
         metrics.append(
             (
                 "mean_rtk",
-                [float(by_mutant_lookup[(s1_key, m.mutant_id)]["mean_runs_to_kill"]) for m in valid_mutants],
-                [float(by_mutant_lookup[(s2_key, m.mutant_id)]["mean_runs_to_kill"]) for m in valid_mutants],
+                [float(by_mutant_lookup[(s1_key, m.mutant_id)]["_mean_rtk_raw"]) for m in valid_mutants],
+                [float(by_mutant_lookup[(s2_key, m.mutant_id)]["_mean_rtk_raw"]) for m in valid_mutants],
                 False,
             )
         )
@@ -622,7 +632,7 @@ def _compute_e3_stats(
             mc_b, mc_c, mc_p = exact_mcnemar_test(v1, v2, alternative="two-sided")
             mc_b_s: Any = mc_b
             mc_c_s: Any = mc_c
-            mc_p_s: Any = round(mc_p, 8)
+            mc_p_s: Any = _format_p(mc_p)
         else:
             diff_m, ci_lo, ci_hi = paired_diff_bootstrap_ci(
                 v1,
@@ -649,7 +659,7 @@ def _compute_e3_stats(
                 "mcnemar_c": mc_c_s,
                 "mcnemar_p": mc_p_s,
                 "wilcoxon_stat": round(w_stat, 4),
-                "p_value": round(p_val, 8),
+                "p_value": _format_p(p_val),
                 "a12": round(a12, 4),
                 "threshold_a12": a12_threshold,
                 "trend_threshold_a12": a12_trend_threshold,
@@ -665,11 +675,11 @@ def _compute_e3_stats(
             cp_pvals.append(p_val)
 
     for idx, p_adj in zip(primary_indices, holm_step_down(primary_pvals)):
-        raw_stats[idx]["p_value_holm"] = round(p_adj, 8)
+        raw_stats[idx]["p_value_holm"] = _format_p(p_adj)
         raw_stats[idx]["significant_005"] = int(p_adj < 0.05)
     if cp_indices:
         for idx, p_adj in zip(cp_indices, holm_step_down(cp_pvals)):
-            raw_stats[idx]["p_value_holm"] = round(p_adj, 8)
+            raw_stats[idx]["p_value_holm"] = _format_p(p_adj)
             raw_stats[idx]["significant_005"] = int(p_adj < 0.05)
     return raw_stats
 ```
@@ -678,7 +688,7 @@ def _compute_e3_stats(
 
 ## Khối 8 : Kiểm Toán Độ Nhạy 30 Seeds Có Bộ Nhớ Đệm (`_run_e3_sensitivity`)
 
-### 1. Trích đoạn code gốc ([e3.py:L579-L703](../../../exp/e3.py#L579-L703))
+### 1. Trích đoạn code gốc ([e3.py:L587–L712](../../../exp/e3.py#L587-L712))
 
 
 ```python
@@ -739,11 +749,12 @@ def _run_e3_sensitivity(
                 sens_outcomes[strat][spec.mutant_id].append((k_res, rtk_res))
                 seed_pairs.append((k_res, rtk_res))
 
-            cp_rates = [
-                round(sum(1.0 for k, r in seed_pairs if k == 1 and 1 <= r <= cp) / float(n_valid), 4)
+            cp_rates_raw = [
+                sum(1.0 for k, r in seed_pairs if k == 1 and 1 <= r <= cp) / float(n_valid)
                 for cp in checkpoints
             ]
-            auc_seed = round(compute_normalized_auc(cp_rates, checkpoints, budget), 6)
+            auc_seed = round(compute_normalized_auc(cp_rates_raw, checkpoints, budget), 6)
+            cp_rates = [round(r, 4) for r in cp_rates_raw]
             seed_aucs_by_strat[strat].append(auc_seed)
             censored = [r if k == 1 else budget + 1 for k, r in seed_pairs]
             by_seed_rows.append(
@@ -827,7 +838,7 @@ def _run_e3_sensitivity(
 
 ## Khối 9 : Hàm Điều Phối Chính `run_e3` & Hệ Thống 5 Chốt Nghiệm Thu Nội Tuyến
 
-### 1. Trích đoạn code gốc ([e3.py:L706-L1087](../../../exp/e3.py#L706-L1087))
+### 1. Trích đoạn code gốc ([e3.py:L715–L1097](../../../exp/e3.py#L715-L1097))
 
 
 ```python
@@ -997,11 +1008,12 @@ def run_e3(
                     seed_pairs.append((k_res, rtk_res))
 
             if strat in ("S1", "S2_ctrl"):
-                cp_rates = [
-                    round(sum(1.0 for k, r in seed_pairs if k == 1 and 1 <= r <= cp) / float(n_valid), 4)
+                cp_rates_raw = [
+                    sum(1.0 for k, r in seed_pairs if k == 1 and 1 <= r <= cp) / float(n_valid)
                     for cp in checkpoints
                 ]
-                auc_seed = round(compute_normalized_auc(cp_rates, checkpoints, budget), 6)
+                auc_seed = round(compute_normalized_auc(cp_rates_raw, checkpoints, budget), 6)
+                cp_rates = [round(r, 4) for r in cp_rates_raw]
                 ctrl_seed_aucs[strat].append(auc_seed)
                 censored = [r if k == 1 else budget + 1 for k, r in seed_pairs]
                 ctrl_by_seed_rows.append(
@@ -1216,7 +1228,7 @@ def run_e3(
 ```
 ## Khối 10 : In Báo Cáo Terminal (`_print_summary`) & Giao Diện CLI (`main`)
 
-### 1. Trích đoạn code gốc ([e3.py:L1090-L1143](../../../exp/e3.py#L1090-L1143))
+### 1. Trích đoạn code gốc ([e3.py:L1100–L1153](../../../exp/e3.py#L1100-L1153))
 
 
 ```python

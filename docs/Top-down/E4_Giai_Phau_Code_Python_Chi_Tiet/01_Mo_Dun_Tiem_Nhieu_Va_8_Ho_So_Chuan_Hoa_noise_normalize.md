@@ -1,6 +1,16 @@
 # Chương 01: Mô-đun Tiêm Nhiễu Môi Trường (`Z0–Z2`) & 8 Hồ Sơ Chuẩn Hóa Quan Sát (`mr/noise.py`, `mr/__init__.py`, `mr/normalize.py`)
 
-> E4 đánh giá 24 ô chính, 48 ô ablation và 102 tổ hợp safety trên đủ 34 mutant × Z0/Z1/Z2. Lỗi N3 được phát lại bằng oracle độc lập tại đúng lịch và seed nhiễu. Log có 9.804 dòng E4 trên tổng 13.996 dòng. N3 vẫn xác nhận 102/102 lỗi và không có báo động giả trên golden.
+## Đồng bộ theo code `426dbca`
+
+Trước chuẩn hóa, [`sut/inspection.py`](../../../sut/inspection.py) chụp trạng thái bền vững và kiểm tra hai chiều order–ledger, chủ thể, số tiền, trạng thái xác nhận và tham chiếu ID. ID sai kiểu và danh sách ID null được trả thành diff. [`mr/normalize.py`](../../../mr/normalize.py) giữ ID sai kiểu để comparator JSON phân biệt boolean với số. N3 vẫn gán nhãn ID trong từng quan sát sau lớp kiểm tra này.
+
+MR3 thử user khác trên ba thiết bị original/alt/other và so backend trước/sau. MR4 và hợp đồng IDEMP gọi hai `replay_effect()` liên tiếp rồi so trạng thái trước/sau với tham chiếu. Các checker kiểm tra kết thúc workflow. [`mut/independent_oracle.py`](../../../mut/independent_oracle.py) duyệt cả chuỗi hai và ba cut phân biệt. Oracle dùng đặc tả riêng và cùng một số helper chuẩn hóa/kiểm tra bền vững với MR.
+
+Bảng thành phần có 24 ô cumulative và 24 ô leave-one-out. Safety có 34 mutant × ba mức nhiễu; mỗi tổ hợp tìm witness đầu tiên rồi kiểm tra golden và hợp đồng độc lập cùng lịch/seed. CSV vẫn xuất Wilson cho 102 tổ hợp và kiểm định với hằng số DLD 0,104. Đây là mô tả cách code tính; suy luận quần thể từ các quan sát lặp theo mutant cần thận trọng. DLD gốc báo tỷ lệ vi phạm giả trung bình theo ứng dụng, khác mẫu số lịch golden của P0.
+
+Các số liệu trong bảng được đối chiếu với CSV hiện hành. Các đoạn mã có liên kết khoảng dòng được cập nhật theo nguồn hiện tại.
+
+> E4 đánh giá 24 ô chính, 48 ô trong bảng thành phần (24 cumulative và 24 leave-one-out) và 102 tổ hợp safety trên đủ 34 mutant × Z0/Z1/Z2. Lỗi N3 được phát lại bằng oracle độc lập tại đúng lịch và seed nhiễu. Log có 9.804 dòng E4 trên tổng 13.996 dòng. N3 vẫn xác nhận 102/102 lỗi và không có báo động giả trên golden.
 
 ---
 
@@ -23,7 +33,7 @@
 
 ### Khối A.0 (`mr/__init__.py:`): Giao Diện Xuất Khẩu Của Gói `mr`
 
-#### 1. Trích đoạn code gốc ([mr/\_\_init\_\_.py:L1-L36](../../../mr/__init__.py#L1-L36))
+#### 1. Trích đoạn code gốc ([mr/\_\_init\_\_.py:L1–L36](../../../mr/__init__.py#L1-L36))
 
 
 ```python
@@ -73,7 +83,7 @@ __all__ = [
 
 ### Khối A.1 (`mr/noise.py:`): Imports, Hằng Số Cấp Nhiễu & Hàm Xáo Trộn Cưỡng Bức Khác Đồng Nhất (`_shuffle_non_identity`)
 
-#### 1. Trích đoạn code gốc ([mr/noise.py:L1-L30](../../../mr/noise.py#L1-L30))
+#### 1. Trích đoạn code gốc ([mr/noise.py:L1–L30](../../../mr/noise.py#L1-L30))
 
 
 ```python
@@ -113,7 +123,7 @@ Khi truyền factory mutant, bộ nhiễu dùng proxy ủy quyền để giữ h
 
 ### Khối A.2 (`mr/noise.py:`): Đầu Hàm `make_noisy_factories` & Lớp Vỏ Bọc `_NoisyWorkflowA`
 
-#### 1. Trích đoạn code gốc ([mr/noise.py:L32-L137](../../../mr/noise.py#L32-L137))
+#### 1. Trích đoạn code gốc ([mr/noise.py:L32–L137](../../../mr/noise.py#L32-L137))
 
 
 ```python
@@ -226,7 +236,7 @@ def make_noisy_factories(
 ```
 ### Khối A.3 (`mr/noise.py:`): Lớp `_NoisyWorkflowB`, `backend_factory` & `session_factory`
 
-#### 1. Trích đoạn code gốc ([mr/noise.py:L138-L439](../../../mr/noise.py#L138-L439))
+#### 1. Trích đoạn code gốc ([mr/noise.py:L138–L439](../../../mr/noise.py#L138-L439))
 
 
 ```python
@@ -535,7 +545,7 @@ def _make_proxy_noisy_factories(
 ```
 ## Phần B: Giải Phẫu Chi Tiết [`mr/normalize.py`](../../../mr/normalize.py) 
 
-### Tổng quan cấu trúc 100% dòng code của `mr/normalize.py` (161 dòng)
+### Tổng quan cấu trúc 100% dòng code của `mr/normalize.py` (172 dòng)
 
 | source | component | purpose |
 | --- | --- | --- |
@@ -544,15 +554,15 @@ def _make_proxy_noisy_factories(
 | [L59–L99](../../../mr/normalize.py#L59-L99) | `_normalize_value` | Thực hiện chức năng được mô tả trong phần giải phẫu bên dưới. |
 | [L102–L111](../../../mr/normalize.py#L102-L111) | `normalize_obs` | Normalize an observation dictionary according to profile ``N0``..``N3`` or ``N3_no_*``. |
 | [L114–L127](../../../mr/normalize.py#L114-L127) | `classify_spurious_diff_components` | Map diff field names to the normalization component categories that trigger them. |
-| [L130–L154](../../../mr/normalize.py#L130-L154) | `_collect_struct_diffs` | Collect differing keys, unwrapping record containers and dotting nested struct leaves. |
-| [L157–L161](../../../mr/normalize.py#L157-L161) | `diff_normalized_obs` | Return sorted differing field paths, drilling into record containers and ``personal_info`` leaves. |
+| [L141–L165](../../../mr/normalize.py#L141-L165) | `_collect_struct_diffs` | Collect differing keys, unwrapping record containers and dotting nested struct leaves. |
+| [L168–L172](../../../mr/normalize.py#L168-L172) | `diff_normalized_obs` | Return sorted differing field paths, drilling into record containers and ``personal_info`` leaves. |
 
 
 ---
 
 ### Khối B.1 (`mr/normalize.py:`): Ma Trận 8 Hồ Sơ `NORM_PROFILE_FLAGS` & 7 Tập Khóa `frozenset`
 
-#### 1. Trích đoạn code gốc ([mr/normalize.py:L1-L33](../../../mr/normalize.py#L1-L33))
+#### 1. Trích đoạn code gốc ([mr/normalize.py:L1–L33](../../../mr/normalize.py#L1-L33))
 
 
 ```python
@@ -614,7 +624,7 @@ Nhìn vào bộ 4 cờ `(use_ts, use_ids, use_tokens, use_unordered)` trong `NOR
 
 ### Khối B.2 (`mr/normalize.py:`): Chuẩn Hóa Bảo Toàn Quan Hệ `_IdCanonicalizer` & Hàm Đệ Quy `_normalize_value`
 
-#### 1. Trích đoạn code gốc ([mr/normalize.py:L35-L112](../../../mr/normalize.py#L35-L112))
+#### 1. Trích đoạn code gốc ([mr/normalize.py:L35–L112](../../../mr/normalize.py#L35-L112))
 
 
 ```python
@@ -626,17 +636,17 @@ class _IdCanonicalizer:
         self._inv_map: dict[str, str] = {}
 
     def canonical_id(self, value: Any) -> Any:
-        if value is None or value == "":
+        if not isinstance(value, str) or value == "":
             return value
-        key = repr(value) if not isinstance(value, str) else f"s:{value}"
+        key = f"s:{value}"
         if key not in self._id_map:
             self._id_map[key] = f"id_{len(self._id_map)}"
         return self._id_map[key]
 
     def canonical_invoice(self, value: Any) -> Any:
-        if value is None or value == "":
+        if not isinstance(value, str) or value == "":
             return value
-        key = repr(value) if not isinstance(value, str) else f"s:{value}"
+        key = f"s:{value}"
         if key not in self._inv_map:
             self._inv_map[key] = f"inv_{len(self._inv_map)}"
         return self._inv_map[key]
@@ -715,7 +725,7 @@ Tại sao chuẩn hóa ID mà không xóa trắng luôn trường `record_id`, `
 
 ### Khối B.3 (`mr/normalize.py:`): Phân Loại Nguồn Nhiễu (`classify_spurious_diff_components`) & Tìm Trường Lệch Cấp Lá (`diff_normalized_obs`)
 
-#### 1. Trích đoạn code gốc ([mr/normalize.py:L114-L161](../../../mr/normalize.py#L114-L161))
+#### 1. Trích đoạn code gốc ([mr/normalize.py:L114–L172](../../../mr/normalize.py#L114-L172))
 
 
 ```python
@@ -735,6 +745,17 @@ def classify_spurious_diff_components(diff_fields: Sequence[str]) -> set[str]:
     return triggered
 
 
+def json_values_equal(a: Any, b: Any) -> bool:
+    """Strict JSON equality distinguishing bool from int/float (True != 1, False != 0)."""
+    if isinstance(a, bool) != isinstance(b, bool):
+        return False
+    if isinstance(a, dict) and isinstance(b, dict):
+        return a.keys() == b.keys() and all(json_values_equal(a[k], b[k]) for k in a)
+    if isinstance(a, list) and isinstance(b, list):
+        return len(a) == len(b) and all(json_values_equal(x, y) for x, y in zip(a, b))
+    return a == b
+
+
 def _collect_struct_diffs(
     expected: dict[str, Any],
     actual: dict[str, Any],
@@ -751,7 +772,7 @@ def _collect_struct_diffs(
 
         exp_val = expected[key]
         act_val = actual[key]
-        if exp_val == act_val:
+        if json_values_equal(exp_val, act_val):
             continue
 
         if not prefix and key in _DRILL_KEYS and isinstance(exp_val, dict) and isinstance(act_val, dict):

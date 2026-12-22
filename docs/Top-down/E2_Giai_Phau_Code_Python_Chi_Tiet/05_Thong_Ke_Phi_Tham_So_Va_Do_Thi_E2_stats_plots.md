@@ -1,6 +1,16 @@
 # Chương 05: Kiểm Định Thống Kê Phi Tham Số & Vẽ Biểu Đồ Xuất Bản E2 (`exp/stats.py`, `exp/plots.py`)
 
-> E2 dùng ground truth độc lập cho 36 mutant, giữ 34 có lỗi và loại hai trường hợp có lập luận tương đương. Năm cấu hình chính là MR, B1, B2, B4 và B5, cộng bốn cấu hình ablation. Log có 316 dòng. Kill rate dùng Exact McNemar ghép cặp. RTK chưa phát hiện dùng điểm phạt 301, được gọi rõ là runs_to_kill_penalized.
+## Đồng bộ theo code `426dbca`
+
+Trước chuẩn hóa, [`sut/inspection.py`](../../../sut/inspection.py) chụp trạng thái bền vững và kiểm tra hai chiều order–ledger, chủ thể, số tiền, trạng thái xác nhận và tham chiếu ID. ID sai kiểu và danh sách ID null được trả thành diff. [`mr/normalize.py`](../../../mr/normalize.py) giữ ID sai kiểu để comparator JSON phân biệt boolean với số. N3 vẫn gán nhãn ID trong từng quan sát sau lớp kiểm tra này.
+
+MR3 thử user khác trên ba thiết bị original/alt/other và so backend trước/sau. MR4 và hợp đồng IDEMP gọi hai `replay_effect()` liên tiếp rồi so trạng thái trước/sau với tham chiếu. Các checker kiểm tra kết thúc workflow. [`mut/independent_oracle.py`](../../../mut/independent_oracle.py) duyệt cả chuỗi hai và ba cut phân biệt. Oracle dùng đặc tả riêng và cùng một số helper chuẩn hóa/kiểm tra bền vững với MR.
+
+E2 dùng Exact McNemar theo cặp mutant, RTK chưa phát hiện nhận điểm phạt 301. E3 lấy trung bình theo seed cho từng mutant rồi ghép 34 cặp để kiểm định. Wilcoxon dùng SciPy `method="auto"`, A12 so mọi cặp chéo hai mẫu, bootstrap 5.000 lần lấy mẫu lại mutant. Holm hiệu chỉnh riêng từng họ chỉ số. Tỷ lệ, AUC và RTK được giữ nguyên độ chính xác đến lúc xuất bảng. Pipeline E3 ghi hai golden S2 ở seed đầu, tương ứng hai workflow; các dòng mutant qua 30 seed là đơn vị đánh giá khác với golden.
+
+Các số liệu trong bảng được đối chiếu với CSV hiện hành. Các đoạn mã có liên kết khoảng dòng được cập nhật theo nguồn hiện tại.
+
+> E2 dùng ground truth từ oracle đặc tả cài riêng cho 36 mutant, giữ 34 có lỗi và loại hai trường hợp có lập luận tương đương. Năm cấu hình chính là MR, B1, B2, B4 và B5, cộng bốn cấu hình ablation. Log có 316 dòng. Kill rate dùng Exact McNemar ghép cặp. RTK chưa phát hiện dùng điểm phạt 301, được gọi rõ là runs_to_kill_penalized.
 
 ---
 
@@ -54,7 +64,7 @@ flowchart LR
 
 ### Khối A.1 : Imports & Độ Lớn Hiệu Ứng Vargha–Delaney $\hat{A}_{12}$ (`vargha_delaney_a12`)
 
-#### 1. Trích đoạn code gốc ([`stats.py:L1-L30`](../../../exp/stats.py#L1-L30))
+#### 1. Trích đoạn code gốc ([`stats.py:L1–L30`](../../../exp/stats.py#L1-L30))
 
 
 ```python
@@ -132,7 +142,7 @@ $$
 
 ### Khối A.2 : Kiểm Định Dấu & Hạng Cặp Wilcoxon (`wilcoxon_paired`)
 
-#### 1. Trích đoạn code gốc ([`stats.py:L32-L51`](../../../exp/stats.py#L32-L51))
+#### 1. Trích đoạn code gốc ([`stats.py:L32–L51`](../../../exp/stats.py#L32-L51))
 
 
 ```python
@@ -176,7 +186,7 @@ def wilcoxon_paired(
 
 ### Khối A.3 : Hiệu Chỉnh Đa Kiểm Định Holm–Bonferroni (`holm_step_down`)
 
-#### 1. Trích đoạn code gốc ([`stats.py:L53-L70`](../../../exp/stats.py#L53-L70))
+#### 1. Trích đoạn code gốc ([`stats.py:L53–L70`](../../../exp/stats.py#L53-L70))
 
 
 ```python
@@ -230,7 +240,7 @@ $$
 
 ### Khối A.4 : Khoảng Tin Cậy Nhị Thức Wilson Score (`wilson_ci`)
 
-#### 1. Trích đoạn code gốc ([`stats.py:L72-L90`](../../../exp/stats.py#L72-L90))
+#### 1. Trích đoạn code gốc ([`stats.py:L72–L90`](../../../exp/stats.py#L72-L90))
 
 
 ```python
@@ -271,7 +281,7 @@ $$
 
 ### Khối A.5 : Kiểm Định $z$ Hai Tỉ Lệ Gộp (`two_proportion_z_test`)
 
-#### 1. Trích đoạn code gốc ([`stats.py:L92-L243`](../../../exp/stats.py#L92-L243))
+#### 1. Trích đoạn code gốc ([`stats.py:L92–L243`](../../../exp/stats.py#L92-L243))
 
 
 ```python
@@ -452,7 +462,7 @@ Bootstrap lấy lại mẫu trên các cặp sai khác với RNG có seed, mặc
 
 ### Khối B.1 : Chế Độ Headless `matplotlib.use("Agg")` & Bảng Nhãn `_CLASS_LABELS`
 
-#### 1. Trích đoạn code gốc ([`plots.py:L1-L19`](../../../exp/plots.py#L1-L19))
+#### 1. Trích đoạn code gốc ([`plots.py:L1–L19`](../../../exp/plots.py#L1-L19))
 
 
 ```python
@@ -487,7 +497,7 @@ _CLASS_LABELS: dict[str, str] = {
 
 ### Khối B.2 : Dựng Cột Ghép Lệch Tâm `-1.5w..+1.5w`, Vân `hatch` Đen Trắng & Nhãn Phần Trăm
 
-#### 1. Trích đoạn code gốc ([`plots.py:L22-L92`](../../../exp/plots.py#L22-L92))
+#### 1. Trích đoạn code gốc ([`plots.py:L22–L92`](../../../exp/plots.py#L22-L92))
 
 
 ```python
@@ -592,7 +602,7 @@ def plot_e2_kill_by_class(
 
 ### Khối B.3 : Tinh Chỉnh Khung Đồ Thị & Xuất PDF Tất Định (`CreationDate: None`)
 
-#### 1. Trích đoạn code gốc ([`plots.py:L93-L110`](../../../exp/plots.py#L93-L110))
+#### 1. Trích đoạn code gốc ([`plots.py:L93–L110`](../../../exp/plots.py#L93-L110))
 
 
 ```python

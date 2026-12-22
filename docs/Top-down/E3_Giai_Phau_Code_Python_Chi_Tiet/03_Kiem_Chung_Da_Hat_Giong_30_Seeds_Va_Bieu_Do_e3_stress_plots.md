@@ -1,5 +1,11 @@
 # Chương 03: Kiểm Chứng Ổn Định Thứ Hạng 30 Seeds & Vẽ Biểu Đồ Đường Cong Diệt Lỗi (`exp/e3_stress.py`, `exp/plots.py`)
 
+## Đồng bộ theo code `426dbca`
+
+E2 dùng Exact McNemar theo cặp mutant, RTK chưa phát hiện nhận điểm phạt 301. E3 lấy trung bình theo seed cho từng mutant rồi ghép 34 cặp để kiểm định. Wilcoxon dùng SciPy `method="auto"`, A12 so mọi cặp chéo hai mẫu, bootstrap 5.000 lần lấy mẫu lại mutant. Holm hiệu chỉnh riêng từng họ chỉ số. Tỷ lệ, AUC và RTK được giữ nguyên độ chính xác đến lúc xuất bảng. Pipeline E3 ghi hai golden S2 ở seed đầu, tương ứng hai workflow; các dòng mutant qua 30 seed là đơn vị đánh giá khác với golden.
+
+Các số liệu trong bảng được đối chiếu với CSV hiện hành. Các đoạn mã có liên kết khoảng dòng được cập nhật theo nguồn hiện tại.
+
 > E3 giữ S1/S2 gốc và bổ sung S1/S2_ctrl ghép slot. S2_ctrl giữ đầu vào, MR, số lần ngắt và seed đồng hồ, chỉ đổi cách chọn điểm cắt. Log có 3.062 dòng cho ba cấu hình qua 30 seed và hai golden. Kết quả AUC kiểm soát 30 seed là 0,9757/0,9707 với Holm p=0,0222 và A12=0,5467.
 
 ---
@@ -33,7 +39,7 @@
 
 ### A.1 Khối 1 : Imports, Schema 21 Cột & Hàm Thực Thi Nhẹ `_run_schedule_strategy`
 
-#### 1. Trích đoạn code gốc ([e3_stress.py:L1-L59](../../../exp/e3_stress.py#L1-L59))
+#### 1. Trích đoạn code gốc ([e3_stress.py:L1–L59](../../../exp/e3_stress.py#L1-L59))
 
 
 ```python
@@ -108,7 +114,7 @@ def _run_schedule_strategy(
 
 ### A.2 Khối 2 : Cắt Bỏ Tính Toán Thừa Bằng Tiền Tính Toán Vector `B1`
 
-#### 1. Trích đoạn code gốc ([e3_stress.py:L62-L106](../../../exp/e3_stress.py#L62-L106))
+#### 1. Trích đoạn code gốc ([e3_stress.py:L62–L106](../../../exp/e3_stress.py#L62-L106))
 
 
 ```python
@@ -162,14 +168,14 @@ def run_multiseed_ranking(
 
 * **Cắt lát danh sách `if max_seeds is not None: seeds = seeds[:max_seeds]` :** Khi `max_seeds` được truyền qua CLI (ví dụ `--max-seeds 3` khi chạy kiểm tra khói nhanh), cú pháp slicing `seeds[:3]` chỉ giữ lại 3 hạt giống đầu `[101, 202, 303]`; khi để mặc định `None`, chạy trọn bộ 30 seeds.
 * **Tại sao `B1` được tính ĐÚNG 1 LẦN bên ngoài vòng lặp `for seed in seeds:` ?**
-  * Hãy xem lại định nghĩa `B1` tại [`base/baselines.py:L1–L693`](../../../base/baselines.py#L1-L693): `B1` là kiểm thử đầu-cuối **không có ngắt quãng** (`run_continuous` trên 50 đầu vào cố định `inputs_by_wf[wf]` với `clock_seed = wf_eval_seed + idx`).
+  * Hãy xem lại định nghĩa `B1` tại [`base/baselines.py:L1–L697`](../../../base/baselines.py#L1-L697): `B1` là kiểm thử đầu-cuối **không có ngắt quãng** (`run_continuous` trên 50 đầu vào cố định `inputs_by_wf[wf]` với `clock_seed = wf_eval_seed + idx`).
   * Vì không hề gọi `generate_s1_schedules` hay `generate_s2_schedules`, kết quả của `B1` **bất biến tuyệt đối** đối với hạt giống lịch ngắt `seed` (`b1_killed_total == 0` trên toàn bộ 34 mutant vì mọi lỗi cấy trong E2/E3 đều là lỗi lưu/khôi phục trạng thái qua ranh giới phiên, chạy liền mạch không bao giờ lộ lỗi!). Tính `b1_kill_vec` một lần trước vòng lặp giúp tiết kiệm $29 \times 34 \times 50 = \mathbf{49.300}$ lượt chạy `run_continuous` dư thừa!
 
 ---
 
 ### A.3 Khối 3 : Vòng Lặp 30 Seeds, Kiểm Định 3 Cặp Holm & Chốt Chặn Bất Biến Thứ Hạng
 
-#### 1. Trích đoạn code gốc ([e3_stress.py:L107-L256](../../../exp/e3_stress.py#L107-L256))
+#### 1. Trích đoạn code gốc ([e3_stress.py:L107–L256](../../../exp/e3_stress.py#L107-L256))
 
 
 ```python
@@ -331,7 +337,7 @@ Harness xét đủ bảy phương pháp MR, B3_ctrl, B3, B5, B4, B2 và B1 trên
 
 ### B.1 Khối 1 : Cấu Hình Matplotlib Chạy Không Màn Hình (`Agg` Backend)
 
-#### 1. Trích đoạn code gốc ([plots.py:L1-L13](../../../exp/plots.py#L1-L13))
+#### 1. Trích đoạn code gốc ([plots.py:L1–L13](../../../exp/plots.py#L1-L13))
 
 
 ```python
@@ -359,7 +365,7 @@ import numpy as np
 
 ### B.2 Khối 2 : Dựng Khung Đồ Thị, Đường Trung Bình & Dải Bóng Mờ `min–max` 5 Seeds (`ax.fill_between`)
 
-#### 1. Trích đoạn code gốc ([plots.py:L112-L153](../../../exp/plots.py#L112-L153))
+#### 1. Trích đoạn code gốc ([plots.py:L112–L153](../../../exp/plots.py#L112-L153))
 
 
 ```python
@@ -423,7 +429,7 @@ def plot_e3_kill_curve(
 
 ### B.3 Khối 3 : Nhãn Phần Trăm Chống Đè Chữ & Xuất PDF Tất Định
 
-#### 1. Trích đoạn code gốc ([plots.py:L154-L188](../../../exp/plots.py#L154-L188))
+#### 1. Trích đoạn code gốc ([plots.py:L154–L188](../../../exp/plots.py#L154-L188))
 
 
 ```python
