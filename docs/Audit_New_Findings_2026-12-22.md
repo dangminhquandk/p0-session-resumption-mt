@@ -53,3 +53,19 @@ Các kiểm tra ở `mr/relations.py:721` và `mut/independent_oracle.py:286` ba
 
 Các lỗi P1 ảnh hưởng trực tiếp đến tuyên bố exactly-once, kiểm soát truy cập và độ bao phủ của oracle; nên sửa và chạy lại MR/oracle, mutant filtering, E2–E4 trước khi chốt bảng/kết luận. Các lỗi P2 và vấn đề đóng gói chủ yếu ảnh hưởng độ tin cậy tái lập và khả năng phát hiện lỗi biên. Các phép thử đã PASS không chứng minh các trường hợp trên không tồn tại; chúng chỉ xác nhận các đường dẫn hiện có trên tập đầu vào hiện tại.
 
+## Kết quả xử lý bổ sung (22/12/2026)
+
+- **P1-1 (duplicate order không có ledger entry):** Đã sửa `sut/inspection.py` kiểm tra hai chiều `orders ↔ ledger_entries` (`sqlite_order_missing_ledger`). Có test `test_duplicate_order_without_ledger_entry_caught`.
+- **P1-2 (retry lần hai nhân đôi tác động):** Đã cập nhật `mr/relations.py` (`check_mr4`) và `mut/independent_oracle.py` (`_check_spec_idemp`) chạy 2 lần `replay_effect()` liên tiếp sau khi ghi nhận trạng thái trước retry. Có test `test_second_retry_duplication_caught_by_mr4_and_oracle`.
+- **P1-3 (`MR3`/oracle thiếu `alt_device_id`):** Đã mở rộng kiểm tra user trái phép trên đủ 3 thiết bị `(device_id, alt_device_id, other_device_id)` trong `check_mr3` và `_check_spec_auth`. Có test `test_mr3_and_oracle_reject_other_user_on_alt_device`.
+- **P1-4 (`N3` che ID falsy `0`/`False`):** Đã sửa `sut/inspection.py` kiểm tra `is not None and != ""` + `isinstance(..., str)` và sửa `mr/normalize.py` không chuẩn hóa ID khác `str`. Có test `test_n3_does_not_mask_falsy_non_string_ids_b` và `test_n3_does_not_mask_falsy_record_id_a`.
+- **P2-1 (oracle độc lập chỉ test 2 cut cho MR2):** Đã bổ sung vòng lặp chuỗi 3 cut trong `mut/independent_oracle.py:find_independent_witness`. Có test `test_independent_oracle_catches_three_cut_mr2_fault`.
+- **P2-2 (danh sách ID `None` gây `TypeError`):** Đã sửa `sut/inspection.py` báo `ledger_entry_id_dangling` / `submission_id_dangling` thay vì ném exception. Có test `test_null_id_lists_reported_as_violation_not_typeerror`.
+- **P2-3 (`has_dependents=True` chỉ ở top-level):** Đã thống nhất `steps[1]["has_dependents"]` (mặc định `False`) và từ chối mâu thuẫn bằng `ValueError` ở cả `gen/cuts.py` và `sut/reference.py`. Có test `test_top_level_only_has_dependents_true_rejected`.
+- **Số liệu / tái lập:**
+  - `exp/e3.py`: tính `auc_seed` từ `cp_rates_raw` chưa làm tròn.
+  - `exp/e4.py`: định dạng `_format_p` cho Family 2 (`MR_vs_B2_same_cell`) và Family 3 (`N3_vs_DLD_10_4_ref`), không còn p-value dương bị ghi `0.0` (`0` dòng `0.0` trong `tables/e4_stats.csv`).
+  - `Makefile`: `package` dùng `REPO_NAME := $(notdir $(CURDIR))` để chạy được từ mọi tên thư mục repo.
+  - Đã đồng bộ `README.md`, `docs/E2_Results_Summary.md`, `docs/E3_Results_Summary.md`, `docs/E2_Giai_Thich_Chi_Tiet.md`, `docs/E4_Giai_Thich_Chi_Tiet.md`, `paper/paper.tex`, `paper/supplementary.tex`.
+  - Placeholder tác giả (`First Author`, `author@institution.example`) giữ nguyên có chủ đích phục vụ double-blind review.
+

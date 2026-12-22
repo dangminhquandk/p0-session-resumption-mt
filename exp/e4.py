@@ -601,11 +601,11 @@ def run_e4(
                     "mcnemar_b": "",
                     "mcnemar_c": "",
                     "z_stat": round(z_stat, 4),
-                    "p_value": round(p_val, 8),
+                    "p_value": _format_p(p_val),
                 }
             )
     for entry, p_adj in zip(fam2_entries, holm_step_down(fam2_pvals)):
-        entry["p_value_holm"] = round(p_adj, 8)
+        entry["p_value_holm"] = _format_p(p_adj)
         entry["significant_005"] = int(p_adj < 0.05)
         stats_rows.append(entry)
 
@@ -641,11 +641,11 @@ def run_e4(
                     "mcnemar_b": "",
                     "mcnemar_c": "",
                     "z_stat": round(z_stat, 4),
-                    "p_value": round(p_val, 8),
+                    "p_value": _format_p(p_val),
                 }
             )
     for entry, p_adj in zip(fam3_entries, holm_step_down(fam3_pvals)):
-        entry["p_value_holm"] = round(p_adj, 8)
+        entry["p_value_holm"] = _format_p(p_adj)
         entry["significant_005"] = int(p_adj < 0.05)
         stats_rows.append(entry)
 

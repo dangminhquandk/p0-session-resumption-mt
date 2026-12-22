@@ -1,4 +1,4 @@
 strategy,config_label,n_mutants,n_seeds,total_test_checks,total_workflow_executions,total_executed_steps,total_save_ops,total_restore_ops,total_save_restore_ops,total_elapsed_ms,mean_checks_per_mutant_seed,mean_wf_execs_per_check,mean_steps_per_check,mean_save_restore_per_check,mean_rtk_censored
-S1,MR,34,30,5321,11962,53174,6993,8253,15246,2413.455,5.22,2.248,9.993,2.865,5.22
-S2_ctrl,B3_ctrl,34,30,6992,15750,68641,9649,11355,21004,3075.14,6.85,2.253,9.817,3.004,6.85
-S2,B3,34,30,9968,20704,88713,20710,21418,42128,4314.518,9.77,2.077,8.9,4.226,9.77
+S1,MR,34,30,5321,11962,54224,6993,9513,16506,2554.476,5.22,2.248,10.191,3.102,5.22
+S2_ctrl,B3_ctrl,34,30,6992,15750,69836,9649,13061,22710,3185.227,6.85,2.253,9.988,3.248,6.85
+S2,B3,34,30,9968,20704,89431,20710,22126,42836,4438.296,9.77,2.077,8.972,4.297,9.77

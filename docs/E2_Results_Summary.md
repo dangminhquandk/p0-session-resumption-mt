@@ -1,7 +1,7 @@
 # Tổng hợp Kết quả Thực nghiệm E2 (RQ2 — Mutation-Based Fault Detection)
 
 * **Tái lập bằng một lệnh:** `make e2` (cấu hình [configs/freeze.yaml](../configs/freeze.yaml), ngân sách tối đa `300` runs/mutant)
-* **Dữ liệu nguồn:** [data/runs.csv](../data/runs.csv) (`280` bản ghi `exp=E2`, giữ nguyên `814` bản ghi `exp=E1`), [tables/mutants_manifest.csv](../tables/mutants_manifest.csv), [tables/e2_overall.csv](../tables/e2_overall.csv), [tables/e2_by_class.csv](../tables/e2_by_class.csv), [tables/e2_kill_matrix.csv](../tables/e2_kill_matrix.csv), [tables/e2_localization.csv](../tables/e2_localization.csv), [tables/e2_mr_ablation.csv](../tables/e2_mr_ablation.csv), [tables/e2_stats.csv](../tables/e2_stats.csv), [tables/e2_e3_multiseed_ranking.csv](../tables/e2_e3_multiseed_ranking.csv) (`30` seeds `101..3030`: thứ hạng `MR=34/34 > B4=18/34 > B2=15/34 > B1=0/34` giữ vững trên `30/30` seeds với $\hat{A}_{12}(B2)=0.7794, p_{\text{Holm}}=2.61\times 10^{-5}$ và $\hat{A}_{12}(B4)=0.7353, p_{\text{Holm}}=6.33\times 10^{-5}$).
+* **Dữ liệu nguồn (hiện hành sau kiểm toán 22/12/2026):** [data/runs.csv](../data/runs.csv) (`316` bản ghi `exp=E2`: `5` golden + `311` mutant gồm cả `B5`, giữ nguyên `814` bản ghi `exp=E1`; phần bảng 1–4 bên dưới là snapshot lịch sử 4 cấu hình trước khi thêm `B5`), [tables/mutants_manifest.csv](../tables/mutants_manifest.csv), [tables/e2_overall.csv](../tables/e2_overall.csv), [tables/e2_by_class.csv](../tables/e2_by_class.csv), [tables/e2_kill_matrix.csv](../tables/e2_kill_matrix.csv), [tables/e2_localization.csv](../tables/e2_localization.csv), [tables/e2_mr_ablation.csv](../tables/e2_mr_ablation.csv), [tables/e2_stats.csv](../tables/e2_stats.csv), [tables/e2_cost_comparison.csv](../tables/e2_cost_comparison.csv), [tables/e2_e3_multiseed_ranking.csv](../tables/e2_e3_multiseed_ranking.csv).
 * **Biểu đồ:** [figs/e2_kill_by_class.pdf](../figs/e2_kill_by_class.pdf) ([PNG](../figs/e2_kill_by_class.png))
 
 ---
@@ -88,16 +88,16 @@ Kiểm định **Wilcoxon signed-rank cặp** theo từng mutant (`n = 34`), đ�
 * **Xác nhận mutant độc lập (`tables/mutants_independent_audit.csv`):** Module `mut/independent_oracle.py` không import `mr.relations`, kiểm chứng trực tiếp bằng `sut/reference.py` và 5 hợp đồng đặc tả (`SPEC_CONT_1`, `SPEC_CONT_2`, `SPEC_AUTH`, `SPEC_IDEMP`, `SPEC_JSON`). Bản golden A/B đạt 0 vi phạm; 34/36 mutant được xác nhận có lỗi độc lập và 2 mutant (`M02_A_eq`, `M18_B_eq`) được chứng minh tương đương ngữ nghĩa kèm stress test 200 đầu vào mới (0 vi phạm). Nhóm `P01–P06` được gọi chính xác là *pattern-inspired mutants* gắn với nguồn học thuật tương ứng.
 * **Baseline mới `B5` (Interrupted E2E + Reference Oracle):** Chủ động ngắt 1–3 điểm cắt phân biệt rồi đối chiếu `sut/reference.py` (chỉ 1 lượt chạy workflow/check). Đạt **21/34 (61.76%)** (Mean RTK 1.33, Median RTK 1.00), mạnh hơn `B1` (0%), `B2` (44.12%), `B4` (52.94%) nhưng vẫn bỏ sót 13 mutant thuộc nhóm danh tính, lũy đẳng và hoán vị JSON mà chỉ `MR` diệt được.
 * **Exact McNemar Test & Newcombe 95% CI (`tables/e2_stats.csv`):**
-  * `MR vs B1`: `b=34, c=0`, $\Delta=1.0000$ (95% CI `[0.8564, 1.0000]`), $p_{\mathrm{Holm}} < 2 \times 10^{-8}$.
+  * `MR vs B1`: `b=34, c=0`, $\Delta=1.0000$ (95% CI `[0.8564, 1.0000]`), $p_{\mathrm{Holm}} = 4.66 \times 10^{-10}$.
   * `MR vs B2`: `b=19, c=0`, $\Delta=0.5588$ (95% CI `[0.3657, 0.7112]`), $p_{\mathrm{Holm}} = 1.14 \times 10^{-5}$.
   * `MR vs B4`: `b=16, c=0`, $\Delta=0.4706$ (95% CI `[0.2844, 0.6326]`), $p_{\mathrm{Holm}} = 6.10 \times 10^{-5}$.
   * `MR vs B5`: `b=13, c=0`, $\Delta=0.3824$ (95% CI `[0.2067, 0.5496]`), $p_{\mathrm{Holm}} = 2.44 \times 10^{-4}$.
-* **Bảng chi phí 6 chỉ tiêu (`tables/e2_cost_comparison.csv`):**
+* **Bảng chi phí 6 chỉ tiêu (`tables/e2_cost_comparison.csv`, sau kiểm toán 22/12/2026):**
 
 | Config | Killed | Checks | WF Execs | Exec Steps | Save/Restore | Time (ms) | WF/check | Steps/check | S/R per check |
 | :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| `MR (S1)` | 34/34 (100.00%) | 178 | 400 | 1,778 | 462 | 88.48 | 2.247 | 9.989 | 2.596 |
-| `B1 (E2E)` | 0/34 (0.00%) | 1,700 | 3,400 | 14,600 | 0 | 424.90 | 2.000 | 8.588 | 0.000 |
-| `B2 (DLD)` | 15/34 (44.12%) | 5,728 | 5,728 | 13,977 | 22,912 | 798.45 | 1.000 | 2.440 | 4.000 |
-| `B4 (MR1)` | 18/34 (52.94%) | 4,833 | 9,666 | 41,266 | 9,666 | 1,867.56 | 2.000 | 8.538 | 2.000 |
-| `B5 (Int. E2E+Ref)` | 21/34 (61.76%) | 3,928 | 3,928 | 16,819 | 15,812 | 808.62 | 1.000 | 4.282 | 4.025 |
+| `MR (S1)` | 34/34 (100.00%) | 178 | 400 | 1,813 | 546 | 103.58 | 2.247 | 10.185 | 3.067 |
+| `B1 (E2E)` | 0/34 (0.00%) | 1,700 | 3,400 | 14,600 | 0 | 454.93 | 2.000 | 8.588 | 0.000 |
+| `B2 (DLD)` | 15/34 (44.12%) | 5,728 | 5,728 | 13,977 | 22,912 | 877.16 | 1.000 | 2.440 | 4.000 |
+| `B4 (MR1)` | 18/34 (52.94%) | 4,833 | 9,666 | 41,266 | 9,666 | 2,133.21 | 2.000 | 8.538 | 2.000 |
+| `B5 (Int. E2E+Ref)` | 21/34 (61.76%) | 3,928 | 3,928 | 16,819 | 15,812 | 915.35 | 1.000 | 4.282 | 4.025 |

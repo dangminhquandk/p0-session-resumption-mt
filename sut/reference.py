@@ -20,7 +20,10 @@ def reference_workflow_a(input_data: dict[str, Any]) -> dict[str, Any]:
     s3 = _lookup_step(input_data, 3)
     s4 = _lookup_step(input_data, 4)
 
-    has_dependents = bool(s1.get("has_dependents", input_data.get("has_dependents", False)))
+    has_s1 = "has_dependents" in s1
+    has_dependents = bool(s1["has_dependents"]) if has_s1 else False
+    if "has_dependents" in input_data and bool(input_data["has_dependents"]) != has_dependents:
+        raise ValueError("Inconsistent has_dependents between input_data and steps[1]")
     raw_deps = s2.get("dependents", []) if has_dependents else []
     dependents = [dict(d) if isinstance(d, dict) else d for d in raw_deps]
 

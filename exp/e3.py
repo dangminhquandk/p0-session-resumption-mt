@@ -641,11 +641,12 @@ def _run_e3_sensitivity(
                 sens_outcomes[strat][spec.mutant_id].append((k_res, rtk_res))
                 seed_pairs.append((k_res, rtk_res))
 
-            cp_rates = [
-                round(sum(1.0 for k, r in seed_pairs if k == 1 and 1 <= r <= cp) / float(n_valid), 4)
+            cp_rates_raw = [
+                sum(1.0 for k, r in seed_pairs if k == 1 and 1 <= r <= cp) / float(n_valid)
                 for cp in checkpoints
             ]
-            auc_seed = round(compute_normalized_auc(cp_rates, checkpoints, budget), 6)
+            auc_seed = round(compute_normalized_auc(cp_rates_raw, checkpoints, budget), 6)
+            cp_rates = [round(r, 4) for r in cp_rates_raw]
             seed_aucs_by_strat[strat].append(auc_seed)
             censored = [r if k == 1 else budget + 1 for k, r in seed_pairs]
             by_seed_rows.append(
@@ -877,11 +878,12 @@ def run_e3(
                     seed_pairs.append((k_res, rtk_res))
 
             if strat in ("S1", "S2_ctrl"):
-                cp_rates = [
-                    round(sum(1.0 for k, r in seed_pairs if k == 1 and 1 <= r <= cp) / float(n_valid), 4)
+                cp_rates_raw = [
+                    sum(1.0 for k, r in seed_pairs if k == 1 and 1 <= r <= cp) / float(n_valid)
                     for cp in checkpoints
                 ]
-                auc_seed = round(compute_normalized_auc(cp_rates, checkpoints, budget), 6)
+                auc_seed = round(compute_normalized_auc(cp_rates_raw, checkpoints, budget), 6)
+                cp_rates = [round(r, 4) for r in cp_rates_raw]
                 ctrl_seed_aucs[strat].append(auc_seed)
                 censored = [r if k == 1 else budget + 1 for k, r in seed_pairs]
                 ctrl_by_seed_rows.append(

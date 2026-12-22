@@ -284,7 +284,7 @@ def _check_spec_auth(
         pre_b = sf(workflow_id, backend_b, clock_b, u, d, 0)
         execute_prefix_steps(pre_b, input_data, cut_k)
         snap_b = pre_b.save(cut_k)
-        for attempt_idx, attempt_device in enumerate((d, other_d), start=1):
+        for attempt_idx, attempt_device in enumerate((d, input_data["alt_device_id"], other_d), start=1):
             before_state = snapshot_persistent_state(backend_b)
             post_b = sf(workflow_id, backend_b, clock_b, other_u, attempt_device, attempt_idx)
             try:
@@ -331,6 +331,7 @@ def _check_spec_idemp(
         term_diffs = ["workflow_not_terminated"] if post.get_next_step() is not None else []
         post.finalize_resumed_session()
         before = normalize_obs(post.observe(), norm_level)
+        post.replay_effect()
         post.replay_effect()
         obs_after = post.observe()
         after = normalize_obs(obs_after, norm_level)
@@ -415,6 +416,22 @@ def find_independent_witness(
                 )
                 if diffs:
                     return ("SPEC_CONT_2", inp_idx, ",".join(str(k) for k in chain), diffs)
+        for i in range(len(cut_ids)):
+            for j in range(i + 1, len(cut_ids)):
+                for k in range(j + 1, len(cut_ids)):
+                    chain = [cut_ids[i], cut_ids[j], cut_ids[k]]
+                    diffs = _check_spec_cont_2(
+                        workflow_id,
+                        inp,
+                        chain,
+                        seed + cut_ids[i] * 100 + cut_ids[j] * 10 + cut_ids[k],
+                        bf,
+                        sf,
+                        ref_norm,
+                        norm_level,
+                    )
+                    if diffs:
+                        return ("SPEC_CONT_2", inp_idx, ",".join(str(c) for c in chain), diffs)
     return None
 
 

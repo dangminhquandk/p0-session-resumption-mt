@@ -104,10 +104,10 @@ Wave 2 giải quyết triệt để câu hỏi này bằng **Leave-One-Out Ablat
 | **`N3_no_timestamps`** | `100.00%` `[0.9905, 1.0000]` | `100.00%` `[0.9905, 1.0000]` | $z = 28.28, p_{\text{Holm}} < 10^{-8}$ | Bắt buộc phải có |
 | **`N3_no_ids`** | `100.00%` `[0.9905, 1.0000]` | `100.00%` `[0.9905, 1.0000]` | $z = 28.28, p_{\text{Holm}} < 10^{-8}$ | Bắt buộc phải có |
 | **`N3_no_tokens`** | `100.00%` `[0.9905, 1.0000]` | `100.00%` `[0.9905, 1.0000]` | $z = 28.28, p_{\text{Holm}} < 10^{-8}$ | Bắt buộc phải có |
-| **`N3_no_unordered`** | **`96.75%`** `[0.9452, 0.9809]` | **`12.75%`** `[0.0983, 0.1638]` | $z \ge 7.38, p_{\text{Holm}} < 10^{-8}$ | Bắt buộc phải có *(vượt mốc `10.4%`)* |
+| **`N3_no_unordered`** | **`97.50%`** `[0.9546, 0.9864]` | **`12.75%`** `[0.0983, 0.1638]` | Exact McNemar $p_{\text{Holm}} < 10^{-8}$ | Bắt buộc phải có *(vượt mốc `10.4%`)* |
 
-* **Giải thích chi tiết `N3_no_unordered` (`96.75%` ở `MR` vs `12.75%` ở `B2`):**
-  * Ở `MR`, trường `unordered_tags` (chứa danh sách bước đã hoàn tất) luôn có $\ge 4$ phần tử nên gần như mọi lịch chạy đều bị xáo trộn khi tắt sắp xếp (`387/400 = 96.75%`).
+* **Giải thích chi tiết `N3_no_unordered` (`97.50%` ở `MR` vs `12.75%` ở `B2`):**
+  * Ở `MR`, trường `unordered_tags` (chứa danh sách bước đã hoàn tất) luôn có $\ge 4$ phần tử nên gần như mọi lịch chạy đều bị xáo trộn khi tắt sắp xếp (`390/400 = 97.50%`).
   * Ở `B2`, giao diện bề mặt `observe_surface_ui()` không có `unordered_tags`, mà chỉ có `dependents` (Workflow A) và `items` (Workflow B) — chúng chỉ bị xáo trộn khác bản gốc khi phiên đã đi qua bước điền danh sách đó **và** danh sách có từ `2` phần tử trở lên (`51/400 = 12.75%`, vẫn vượt ngưỡng `10.4%` DLD!).
 * **Tác động biên từng nấc trên `B2/Z1` (`tables/e4_component_stats.csv`):** Cả 3 bước nhảy `N0 → N1` ($z=5.66, p_{\text{Holm}}=9\times 10^{-8}$), `N1 → N2` ($z=6.22, p_{\text{Holm}}<10^{-8}$), và `N2 → N3` ($z=9.23, p_{\text{Holm}}<10^{-8}$) đều giảm báo động giả có ý nghĩa thống kê rất cao.
 
@@ -129,19 +129,21 @@ Wave 2 giải quyết triệt để câu hỏi này bằng **Leave-One-Out Ablat
 
 ---
 
-## 6. Đối soát `9,634` Dòng `exp=E4` trong `data/runs.csv` & Lệnh Tự Chạy
+## 6. Đối soát `9,804` Dòng `exp=E4` trong `data/runs.csv` & Lệnh Tự Chạy
+
+> *Ghi chú đồng bộ (22/12/2026):* Safety check hiện hành chạy đủ **`34 mutants × 3 mức nhiễu (Z0, Z1, Z2) = 102 tổ hợp`** (`204` dòng `MR_safety`: `102` N0 + `102` N3; `102/102` phát hiện thật, `0/102` masked; xem [`docs/E4_Results_Summary.md`](E4_Results_Summary.md) và [`tables/e4_masking_summary.csv`](../tables/e4_masking_summary.csv)).
 
 * **Lưới chính 24 ô:** $2 \text{ oracles (MR, B2)} \times 3 \text{ mức nhiễu (Z0, Z1, Z2)} \times 4 \text{ mức chuẩn hóa (N0..N3)} \times 400 \text{ lịch/ô} = \mathbf{9,600}$ dòng (`mutant_id = ""`).
-* **Safety Check:** $17 \text{ mutants} \times 2 \text{ mức chuẩn hóa (N0, N3)} = \mathbf{34}$ dòng (`config = "MR_safety"`).
-* **Tổng cộng `exp=E4`:** $9,600 + 34 = \mathbf{9,634}$ dòng *(24 ô Leave-One-Out `N3_no_*` được ghi tổng hợp vào `tables/e4_component_ablation.csv` và `tables/e4_component_stats.csv` để giữ gọn `data/runs.csv`)*.
+* **Safety Check (102 tổ hợp):** $102 \text{ tổ hợp} \times 2 \text{ mức chuẩn hóa (N0, N3)} = \mathbf{204}$ dòng (`config = "MR_safety"`).
+* **Tổng cộng `exp=E4`:** $9,600 + 204 = \mathbf{9,804}$ dòng.
 
 **Tổng số bản ghi toàn dự án trong [`data/runs.csv`](../data/runs.csv):**
-$$814 \;(\text{E1}) \;+\; 280 \;(\text{E2}) \;+\; 342 \;(\text{E3}) \;+\; 9{,}634 \;(\text{E4}) \;=\; \mathbf{11{,}070 \text{ dòng dữ liệu}} \;(+ 1 \text{ header} = 11{,}071 \text{ dòng})$$
+$$814 \;(\text{E1}) \;+\; 316 \;(\text{E2}) \;+\; 3{,}062 \;(\text{E3}) \;+\; 9{,}804 \;(\text{E4}) \;=\; \mathbf{13{,}996 \text{ dòng dữ liệu}} \;(+ 1 \text{ header} = 13{,}997 \text{ dòng})$$
 
 ```bash
-make e4          # Chạy toàn bộ E4 (24 ô + 48 ô ablation + 17-mutant safety check) -> tables/e4*.csv & figs/e4_*.pdf|.png
+make e4          # Chạy toàn bộ E4 (24 ô + 48 ô ablation + 102-combo safety check) -> tables/e4*.csv & figs/e4_*.pdf|.png
 make all         # Chạy tái lập tuần tự cả E1 -> E2 -> E3 -> E4 với configs/freeze.yaml
 make check       # Xác minh header 17 cột data/runs.csv + freeze_hash SHA-256 + biên dịch kiểm tra
-make test        # Chạy toàn bộ 40+ pytest (gồm tests/test_e4.py & tests/test_wave2_statistical_provenance.py)
+make test        # Chạy toàn bộ bộ kiểm thử pytest
 make paper       # Biên dịch bản thảo Springer CCIS 8 trang (paper/paper.pdf) & kiểm tra đồng bộ số liệu
 ```

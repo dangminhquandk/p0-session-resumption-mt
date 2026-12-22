@@ -2,6 +2,8 @@
 
 **P0** (*Metamorphic Testing for Session Resumption in Multi-Step Digital Workflows*).
 
+> **Lưu ý đồng bộ sau kiểm toán 22/12/2026:** Số liệu chuẩn hiện hành nằm ở `paper/`, `tables/`, `data/runs.csv` (`13,996` bản ghi: `E1=814, E2=316, E3=3,062, E4=9,804`) và `docs/E*_Results_Summary.md`. Các tài liệu giải phẫu trong `docs/Bottom-up/` và `docs/Top-down/` là bản tham khảo snapshot từ trước vòng sửa kiểm toán 22/12.
+
 ---
 
 ## Tài liệu Đọc & Báo cáo
@@ -11,9 +13,10 @@ Bản thảo bài báo chính nằm tại **[paper/paper.pdf](paper/paper.pdf)**
 1. **[Đặc tả Kỹ thuật Mục 1 (`SPEC_Section1.pdf`)](docs/SPEC_Section1.pdf)**: Chốt hai quy trình mẫu (Workflow A, B), tập điểm cắt hợp lệ, chuẩn hóa `N0–N3`, bộ quan hệ biến hình và schema 17 cột `data/runs.csv`.
 2. **[Báo cáo Kỹ thuật E1 (`E1_Bao_cao_Nop.pdf`)](docs/E1_Bao_cao_Nop.pdf)** *(bản nguồn [`E1_Bao_cao_Nop.md`](docs/E1_Bao_cao_Nop.md))*: Giải trình chi tiết mô hình toán học của trạng thái biên $B_k = (I, D, P, R)$, kiến trúc mô phỏng Python (`SubmissionStore`, `SQLiteLedger`) và phân tích từng bước trên 4 kịch bản mẫu.
 3. **[Tổng hợp Kết quả E1 (`E1_Results_Summary.md`)](docs/E1_Results_Summary.md)**: Số liệu `tables/e1*.csv`, kiểm chứng stress 120 vòng (`tables/e1_stress_120.csv`), 4 phản ví dụ tối thiểu và đoạn nháp *Approach & Results (RQ1)*.
-4. **[Tổng hợp Kết quả E2 (`E2_Results_Summary.md`)](docs/E2_Results_Summary.md)** & **[Giải thích Chi tiết E2 (`E2_Giai_Thich_Chi_Tiet.md`)](docs/E2_Giai_Thich_Chi_Tiet.md)**: Kết quả 34 mutant hợp lệ (`MR` vs `B1`, `B2`, `B4`), ablation `MR2–MR5` và kiểm định Wilcoxon/A12/Holm.
-5. **[Tổng hợp Kết quả E3 (`E3_Results_Summary.md`)](docs/E3_Results_Summary.md)** & **[Giải thích Chi tiết E3 (`E3_Giai_Thich_Chi_Tiet.md`)](docs/E3_Giai_Thich_Chi_Tiet.md)**: So sánh chiến lược `S1` (phân lớp) vs `S2` (ngẫu nhiên) trên 5 seeds và audit 30 seeds.
-6. **[Tổng hợp Kết quả E4 (`E4_Results_Summary.md`)](docs/E4_Results_Summary.md)** & **[Giải thích Chi tiết E4 (`E4_Giai_Thich_Chi_Tiet.md`)](docs/E4_Giai_Thich_Chi_Tiet.md)**: Ma trận 24 ô chuẩn hóa `N0–N3 × Z0–Z2`, profile ablation và kiểm tra an toàn 17 mutant.
+4. **[Tổng hợp Kết quả E2 (`E2_Results_Summary.md`)](docs/E2_Results_Summary.md)** & **[Giải thích Chi tiết E2 (`E2_Giai_Thich_Chi_Tiet.md`)](docs/E2_Giai_Thich_Chi_Tiet.md)**: Kết quả 34 mutant hợp lệ (`MR` vs `B1`, `B2`, `B4`, `B5`), chi phí 6 chỉ tiêu, ablation `MR2–MR5` và kiểm định Exact McNemar/Wilcoxon/A12/Holm.
+5. **[Tổng hợp Kết quả E3 (`E3_Results_Summary.md`)](docs/E3_Results_Summary.md)** & **[Giải thích Chi tiết E3 (`E3_Giai_Thich_Chi_Tiet.md`)](docs/E3_Giai_Thich_Chi_Tiet.md)**: So sánh chiến lược `S1` (phân lớp) vs `S2` (ngẫu nhiên) và đối chứng ghép cặp 1-1 `S1` vs `S2_ctrl` trên 5 & 30 seeds.
+6. **[Tổng hợp Kết quả E4 (`E4_Results_Summary.md`)](docs/E4_Results_Summary.md)** & **[Giải thích Chi tiết E4 (`E4_Giai_Thich_Chi_Tiet.md`)](docs/E4_Giai_Thich_Chi_Tiet.md)**: Ma trận 24 ô chuẩn hóa `N0–N3 × Z0–Z2`, 48 ô leave-one-out ablation và kiểm tra an toàn `102` tổ hợp (`34 × 3`).
+7. **[Kiểm toán bổ sung (`Audit_New_Findings_2026-12-22.md`)](docs/Audit_New_Findings_2026-12-22.md)**: Danh sách phát hiện P1/P2 vòng 2 và kết quả khắc phục.
 
 ---
 
@@ -35,9 +38,9 @@ Bản thảo bài báo chính nằm tại **[paper/paper.pdf](paper/paper.pdf)**
 
 ## 2. Cấu trúc Thư mục
 
-* `docs/` — Đặc tả kỹ thuật Mục 1 (`SPEC_Section1.pdf`), báo cáo kỹ thuật E1 (`E1_Bao_cao_Nop.pdf`, `E1_Bao_cao_Nop.md`) và tổng hợp & giải thích chi tiết E1–E4 (`E1..E4_Results_Summary.md`, `E2..E4_Giai_Thich_Chi_Tiet.md`).
+* `docs/` — Đặc tả kỹ thuật Mục 1 (`SPEC_Section1.pdf`), báo cáo kỹ thuật E1, tổng hợp & giải thích chi tiết E1–E4, báo cáo kiểm toán (`Audit_New_Findings_2026-12-22.md`), và các báo cáo tham khảo `Bottom-up/` & `Top-down/`.
 * `configs/` — Cấu hình tham số khởi tạo (`default.yaml`) và cấu hình đóng băng chính thức (`freeze.yaml`).
-* `sut/` — Đồng hồ giả (`clock.py`), giao diện cơ sở (`base.py`), mô hình tham chiếu (`reference.py`), `WorkflowA` + `SubmissionStore` (`workflow_a.py`), `SQLiteLedger` (`sqlite_ledger.py`), `WorkflowB` (`workflow_b.py`).
+* `sut/` — Đồng hồ giả (`clock.py`), giao diện cơ sở (`base.py`), mô hình tham chiếu (`reference.py`), `inspection.py` (snapshot bền vững & bất biến order–ledger/tham chiếu ID trước `N3`), `WorkflowA` + `SubmissionStore` (`workflow_a.py`), `SQLiteLedger` (`sqlite_ledger.py`), `WorkflowB` (`workflow_b.py`).
 * `gen/` — Bộ sinh đầu vào tất định (`inputs.py`), bộ liệt kê điểm cắt hợp lệ (`cuts.py`) và lịch gián đoạn `S1` phân lớp / `S2` ngẫu nhiên (`schedules.py`).
 * `mr/` — Bộ chuẩn hóa môi trường `N0–N3` & profile ablation (`normalize.py`), tiêm nhiễu tất định `Z0–Z2` (`noise.py`) và bộ kiểm tra `MR1–MR5` + lũy đẳng (`relations.py`).
 * `exp/` — Schema 17 cột & kiểm tra `freeze_hash` (`schema.py`), hàm thống kê (`stats.py`), vẽ biểu đồ (`plots.py`), pilot (`pilot.py`), `e1_stress.py`, `e3_stress.py` và các kịch bản chính `e1.py`–`e4.py`.

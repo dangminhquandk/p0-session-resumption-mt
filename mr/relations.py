@@ -719,7 +719,7 @@ def check_mr3(
         snap_b = sut_pre_b.save(cut_k, flags)
         save_ops += 1
         for attempt_idx, attempt_device in enumerate(
-            (input_data["device_id"], input_data["other_device_id"]),
+            (input_data["device_id"], input_data["alt_device_id"], input_data["other_device_id"]),
             start=1,
         ):
             sut_post_b = sf(
@@ -856,7 +856,8 @@ def check_mr4(
         sut_post.finalize_resumed_session()
         before_replay = normalize_obs(sut_post.observe(), norm_level)
         sut_post.replay_effect()
-        exec_steps += 1
+        sut_post.replay_effect()
+        exec_steps += 2
 
         obs_after = sut_post.observe()
         inv_diffs = check_persistent_invariants(workflow_id, backend, obs_after)

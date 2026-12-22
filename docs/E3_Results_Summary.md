@@ -2,7 +2,7 @@
 
 * **Cấu hình đóng băng:** [configs/freeze.yaml](../configs/freeze.yaml) (`frozen: true`, ngân sách `300` runs/mutant, `5` seeds `[101, 202, 303, 404, 505]`, `5` mốc `[10, 25, 50, 100, 300]`, ngưỡng $\hat{A}_{12} = 0.64$, ngưỡng xu hướng `0.56`)
 * **Tái lập bằng một lệnh:** `make e3`
-* **Dữ liệu nguồn:** [data/runs.csv](../data/runs.csv) (`342` bản ghi `exp=E3`: `2` kiểm tra bản vàng `S2` + `340` lượt `5 seeds × 2 chiến lược × 34 mutants`; bảo toàn `814` dòng `E1` và `280` dòng `E2`), [tables/e3.csv](../tables/e3.csv), [tables/e3_by_mutant.csv](../tables/e3_by_mutant.csv), [tables/e3_stats.csv](../tables/e3_stats.csv), [tables/e3_sensitivity_30seeds.csv](../tables/e3_sensitivity_30seeds.csv), [tables/e3_sensitivity_by_mutant.csv](../tables/e3_sensitivity_by_mutant.csv), [tables/e3_sensitivity_by_seed.csv](../tables/e3_sensitivity_by_seed.csv), [tables/e3_sensitivity_stats.csv](../tables/e3_sensitivity_stats.csv), [tables/e2_e3_multiseed_ranking.csv](../tables/e2_e3_multiseed_ranking.csv)
+* **Dữ liệu nguồn (hiện hành sau kiểm toán 22/12/2026):** [data/runs.csv](../data/runs.csv) (`3,062` bản ghi `exp=E3`: `2` kiểm tra bản vàng `S2` + các lượt `S1`, `S2`, `S2_ctrl` trên 30 seeds; bảo toàn `814` dòng `E1` và `316` dòng `E2`), [tables/e3.csv](../tables/e3.csv), [tables/e3_by_mutant.csv](../tables/e3_by_mutant.csv), [tables/e3_stats.csv](../tables/e3_stats.csv), [tables/e3_sensitivity_30seeds.csv](../tables/e3_sensitivity_30seeds.csv), [tables/e3_sensitivity_by_mutant.csv](../tables/e3_sensitivity_by_mutant.csv), [tables/e3_sensitivity_by_seed.csv](../tables/e3_sensitivity_by_seed.csv), [tables/e3_sensitivity_stats.csv](../tables/e3_sensitivity_stats.csv), [tables/e3_controlled_5seeds.csv](../tables/e3_controlled_5seeds.csv), [tables/e3_controlled_30seeds.csv](../tables/e3_controlled_30seeds.csv), [tables/e3_controlled_stats.csv](../tables/e3_controlled_stats.csv), [tables/e3_cost_comparison.csv](../tables/e3_cost_comparison.csv), [tables/e2_e3_multiseed_ranking.csv](../tables/e2_e3_multiseed_ranking.csv)
 * **Biểu đồ:** [figs/e3_kill_curve.pdf](../figs/e3_kill_curve.pdf) ([PNG](../figs/e3_kill_curve.png))
 
 ---
@@ -44,7 +44,7 @@ Mở rộng đánh giá lên **30 seeds (`101..3030`)** xác nhận kết luận
 | Chiến lược (30 seeds) | `kr@10` | `kr@25` | `kr@50` | `kr@100` | `kr@300` | `AUC` Mean | Seed `AUC` Std | `[Min, Max]` (`IQR`) | Thắng / Hòa / Thua (`S1` vs `S2`) |
 | :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
 | **`S1` (`MR`)** | **0.8176** | **1.0000** | **1.0000** | **1.0000** | 1.0000 | **0.9757** | **0.0012** | `[0.9748, 0.9772]` (`0.0025`) | **27 / 0 / 3** |
-| **`S2` (`B3`)** | 0.7784 | 0.8873 | 0.9539 | 0.9912 | 1.0000 | 0.9572 | 0.0175 | `[0.9159, 0.9833]` (`0.0235`) | 3 / 0 / 27 |
+| **`S2` (`B3`)** | 0.7784 | 0.8873 | 0.9539 | 0.9912 | 1.0000 | 0.9571 | 0.0175 | `[0.9159, 0.9833]` (`0.0235`) | 3 / 0 / 27 |
 
 * **Kiểm định cặp 30 seeds (`tables/e3_sensitivity_stats.csv`):** Trên `auc_norm`, `S1` vượt `S2` có ý nghĩa thống kê sau hiệu chỉnh Holm (**$W = 22.0, p_{\text{raw}} = 0.01723, p_{\text{Holm}} = 0.03446 < 0.05, \hat{A}_{12} = 0.5921 \ge 0.56$**), thắng `S2` ở **`27/30` seeds** và giảm độ lệch chuẩn `AUC` giữa các seed **14.3×** (`0.0012` vs `0.0175`).
 * **Ổn định thứ hạng toàn cục (`tables/e2_e3_multiseed_ranking.csv`):** Trên cả **`30/30` seeds**, thứ hạng diệt mutant `MR (34/34, 100.00%) > B4 (18/34, 52.94%) > B2 (15/34, 44.12%) > B1 (0/34, 0.00%)` giữ nguyên tuyệt đối.
@@ -67,9 +67,9 @@ Giữ nguyên toàn bộ kết quả E3 gốc (`S1` vs `S2`/B3; trong đó 5 see
 | 5 seeds | `S1` | 0.8294 | 1.0000 | 1.0000 | 1.0000 | 1.0000 | 0.9762 | — | 5.19 |
 | 5 seeds | `S2_ctrl` | 0.8176 | 0.9471 | 0.9824 | 1.0000 | 1.0000 | 0.9700 | — | 7.15 |
 | 30 seeds | `S1` | 0.8176 | 1.0000 | 1.0000 | 1.0000 | 1.0000 | 0.9757 | 0.0012 | 5.22 |
-| 30 seeds | `S2_ctrl` | 0.8127 | 0.9480 | 0.9892 | 1.0000 | 1.0000 | 0.9707 | 0.0064 | 6.86 |
+| 30 seeds | `S2_ctrl` | 0.8127 | 0.9480 | 0.9892 | 1.0000 | 1.0000 | 0.9707 | 0.0064 | 6.85 |
 
 * **Kiểm định ghép cặp (`tables/e3_controlled_stats.csv`):**
-  * 5 seeds: $\Delta\mathrm{AUC} = +0.0062$ (95% bootstrap CI `[+0.0012, +0.0124]`), $W=0.0$, $p_{\mathrm{Holm}}=0.0216$, $\hat{A}_{12}=0.5433$; $\Delta\mathrm{RTK} = -1.96$ (`[-3.84, -0.39]`, $p_{\mathrm{Holm}}=0.0350$).
+  * 5 seeds: $\Delta\mathrm{AUC} = +0.0062$ (95% bootstrap CI `[+0.0012, +0.0124]`), $W=0.0$, $p_{\mathrm{Holm}}=0.0188$, $\hat{A}_{12}=0.5433$; $\Delta\mathrm{RTK} = -1.96$ (`[-3.84, -0.39]`, $p_{\mathrm{Holm}}=0.0350$).
   * 30 seeds: $\Delta\mathrm{AUC} = +0.0050$ (95% bootstrap CI `[+0.0014, +0.0091]`), $W=0.0$, $p_{\mathrm{Holm}}=0.0222$, $\hat{A}_{12}=0.5467$ (S1 thắng 20/30, hòa 4, thua 6; độ lệch chuẩn AUC thấp hơn 5.3 lần); $\Delta\mathrm{RTK} = -1.64$ (`[-2.98, -0.54]`, $p_{\mathrm{Holm}}=0.0058$).
-* **Chi phí 30 seeds (`tables/e3_cost_comparison.csv`):** `S1` thực hiện 5,321 checks (11,962 wf execs, 53,174 steps, 13,986 Save/Restore, 2,104.6 ms) so với `S2_ctrl` 6,992 checks (15,750 wf execs, 68,641 steps, 19,298 Save/Restore, 2,686.2 ms) và `S2/B3` 9,968 checks (20,704 wf execs, 88,713 steps, 41,420 Save/Restore, 4,062.8 ms).
+* **Chi phí 30 seeds (`tables/e3_cost_comparison.csv`, sau kiểm toán 22/12/2026):** `S1` thực hiện 5,321 checks (11,962 wf execs, 54,224 steps, 16,506 Save/Restore, 2,554.5 ms) so với `S2_ctrl` 6,992 checks (15,750 wf execs, 69,836 steps, 22,710 Save/Restore, 3,185.2 ms) và `S2/B3` 9,968 checks (20,704 wf execs, 89,431 steps, 42,836 Save/Restore, 4,438.3 ms).

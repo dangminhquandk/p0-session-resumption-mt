@@ -40,10 +40,13 @@ def check_persistent_invariants(
 
         orders_by_id = {str(r["order_id"]): r for r in orders_rows}
         entry_ids = {str(r["entry_id"]) for r in ledger_rows}
+        ledger_order_ids = {str(r["order_id"]) for r in ledger_rows}
 
         for order in orders_rows:
             if not str(order["op_id"]):
                 diffs.add("sqlite_op_id_missing")
+            if str(order["order_id"]) not in ledger_order_ids:
+                diffs.add("sqlite_order_missing_ledger")
 
         for entry in ledger_rows:
             if not str(entry["op_id"]):
@@ -73,18 +76,23 @@ def check_persistent_invariants(
         # Referential ID verification BEFORE N3 collapses arbitrary strings to id_0/inv_0.
         obs_oid = obs.get("order_id", "")
         obs_inv = obs.get("invoice_no", "")
-        if obs_oid:
-            oid_str = str(obs_oid)
-            if oid_str not in orders_by_id:
+        if obs_oid is not None and obs_oid != "":
+            if not isinstance(obs_oid, str) or obs_oid not in orders_by_id:
                 diffs.add("order_id_dangling")
-            elif obs_inv and str(orders_by_id[oid_str]["invoice_no"]) != str(obs_inv):
+            elif obs_inv is not None and obs_inv != "":
+                if not isinstance(obs_inv, str) or str(orders_by_id[obs_oid]["invoice_no"]) != obs_inv:
+                    diffs.add("invoice_no_dangling")
+        elif obs_inv is not None and obs_inv != "":
+            if not isinstance(obs_inv, str) or not any(str(o["invoice_no"]) == obs_inv for o in orders_rows):
                 diffs.add("invoice_no_dangling")
-        elif obs_inv and not any(str(o["invoice_no"]) == str(obs_inv) for o in orders_rows):
-            diffs.add("invoice_no_dangling")
 
-        for eid in obs.get("ledger_entry_ids", []):
-            if str(eid) not in entry_ids:
-                diffs.add("ledger_entry_id_dangling")
+        obs_lids = obs.get("ledger_entry_ids", [])
+        if not isinstance(obs_lids, list):
+            diffs.add("ledger_entry_id_dangling")
+        else:
+            for eid in obs_lids:
+                if not isinstance(eid, str) or eid not in entry_ids:
+                    diffs.add("ledger_entry_id_dangling")
 
     elif workflow_id == "A":
         records_fn = getattr(backend, "records", None)
@@ -97,10 +105,15 @@ def check_persistent_invariants(
                 diffs.add("store_op_id_missing")
 
         obs_rid = obs.get("record_id", "")
-        if obs_rid and str(obs_rid) not in rec_ids:
-            diffs.add("record_id_dangling")
-        for rid in obs.get("submission_ids", []):
-            if str(rid) not in rec_ids:
-                diffs.add("submission_id_dangling")
+        if obs_rid is not None and obs_rid != "":
+            if not isinstance(obs_rid, str) or obs_rid not in rec_ids:
+                diffs.add("record_id_dangling")
+        obs_sids = obs.get("submission_ids", [])
+        if not isinstance(obs_sids, list):
+            diffs.add("submission_id_dangling")
+        else:
+            for rid in obs_sids:
+                if not isinstance(rid, str) or rid not in rec_ids:
+                    diffs.add("submission_id_dangling")
 
     return sorted(diffs)

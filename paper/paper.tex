@@ -63,11 +63,11 @@ With $W(x)$ as source test, we check five MRs (\code{diff\_\allowbreak{}fields} 
 \begin{itemize}\setlength{\itemsep}{0pt}\setlength{\parskip}{0pt}\setlength{\topsep}{1pt}
 \item \textbf{MR1 (Single Cut):} For $k\in\mathcal{K}(x)$, $\mathrm{Obs}_N(\mathrm{Resume}_k(x))=\mathrm{Obs}_N(W(x))$.
 \item \textbf{MR2 (Repeated Cuts):} For non-decreasing $C=(k_1\le\dots\le k_r)$ ($r\in\{2,3\}$ or $0$), $\mathrm{Obs}_N(\mathrm{Resume}_C(x))=\mathrm{Obs}_N(W(x))$, gated by E1 idempotence.
-\item \textbf{MR3 (Identity \& Device):} Restoring $(u,d')$ ($d'\neq d$) equals $\mathrm{Obs}_N(W(x))$; restoring $(u',d)$ or $(u',d')$ ($u'\neq u$) must be rejected without mutating $\Sigma$.
-\item \textbf{MR4 (Idempotent Retry):} Replaying the commit with resumed $\mathit{op\_id}$ preserves pre-/post-retry observations, \code{submitted\_\allowbreak{}count}, \code{ledger\_\allowbreak{}count}, balance, and stock.
+\item \textbf{MR3 (Identity \& Device):} Restoring $(u,d')$ ($d'\neq d$) equals $\mathrm{Obs}_N(W(x))$; restoring $(u',d'')$ ($u'\neq u$, $d''\in\{d,d',d_{\mathrm{other}}\}$) must be rejected without mutating $\Sigma$.
+\item \textbf{MR4 (Idempotent Retry):} Two consecutive commit replays with resumed $\mathit{op\_id}$ preserve pre-/post-retry observations, \code{submitted\_\allowbreak{}count}, \code{ledger\_\allowbreak{}count}, balance, and stock.
 \item \textbf{MR5 (Component Reordering):} Guarded by \code{is\_\allowbreak{}mr5\_\allowbreak{}applicable} ($\ge 2$ parts), reversed JSON key order preserves $\mathrm{Obs}_N(W(x))$.
 \end{itemize}
-Checks also verify terminal completion (\code{get\_\allowbreak{}next\_\allowbreak{}step()=None}), strict JSON types (\code{True}$\neq$\code{1}), and persistent-store referential/ledger invariants before $N_3$ ID canonicalization. Generator $S_1$ cycles round-robin over cut classes and active MRs $(\mathrm{MR1},\mathrm{MR3},\mathrm{MR4},\mathrm{MR2},\mathrm{MR5})$.
+Checks also verify terminal completion (\code{get\_\allowbreak{}next\_\allowbreak{}step()=None}), strict JSON types (\code{True}$\neq$\code{1}), and bidirectional order--ledger/referential invariants before $N_3$ ID canonicalization. Generator $S_1$ cycles round-robin over cut classes and active MRs $(\mathrm{MR1},\mathrm{MR3},\mathrm{MR4},\mathrm{MR2},\mathrm{MR5})$.
 
 \section{Evaluation Design}
 Table~\ref{tab:rq} lists RQ1--RQ4; thresholds are frozen in SHA-256 \code{configs/\allowbreak{}freeze.yaml} (\code{base\_\allowbreak{}seed=20261207}, Python~3.12, SQLite, \code{FakeClock}).
@@ -125,7 +125,7 @@ B & idemp. & 15 & 0 & --- & --- & --- & none ($2\times$ restore) & 0.3863 & 0.30
 \end{table}
 
 \subsection{RQ2: Fault Detection, Baseline B5, and Six-Metric Cost (E2)}
-All five configs recorded 0 golden false alarms (Table~\ref{tab:e2}, Fig.~\ref{fig:e2}). MR killed \textbf{34/34 (100.00\%)}, beating B1 (\textbf{0.00\%}, $\Delta=+1.00$, $[0.86,1.00]$, $b/c=34/0$, $p_{\mathrm{Holm}}=4.66\times 10^{-10}$), B2 (\textbf{44.12\%}, $\Delta=+0.56$, $[0.37,0.71]$, $b/c=19/0$, $p_{\mathrm{Holm}}=1.14\times 10^{-5}$), B4 (\textbf{52.94\%}, $\Delta=+0.47$, $[0.28,0.63]$, $b/c=16/0$, $p_{\mathrm{Holm}}=6.10\times 10^{-5}$), and \textbf{B5} (\textbf{61.76\%}, $\Delta=+0.38$, $[0.21,0.55]$, $b/c=13/0$, $p_{\mathrm{Holm}}=2.44\times 10^{-4}$). All kill-rate $\hat{A}_{12}\ge 0.6912$. \textbf{13 mutants} were killed uniquely by MR; dropping MR2--MR5 lost 3, 4, 8, and 1 (\code{M15\_\allowbreak{}A}) kills, with 34/34 domain localization. Per check, MR averages \textbf{2.25} wf execs (9.99 steps, 2.83 S/R) vs.\ \textbf{1.00} for B5 (4.28 steps, 4.03 S/R) and \textbf{1.00} for B2 (2.44 steps, 4.00 S/R), so we do not claim per-check speed superiority (penalized RTK MR vs.\ B5: $\hat{A}_{12}=0.4857$, $p_{\mathrm{Holm}}=0.0340$). Across the campaign, baselines exhaust survivors (300 checks; 50 for B1), giving MR the lowest total work (400 vs.\ 3,928 wf execs); elapsed times are descriptive single-campaign measurements.
+All five configs recorded 0 golden false alarms (Table~\ref{tab:e2}, Fig.~\ref{fig:e2}). MR killed \textbf{34/34 (100.00\%)}, beating B1 (\textbf{0.00\%}, $\Delta=+1.00$, $[0.86,1.00]$, $b/c=34/0$, $p_{\mathrm{Holm}}=4.66\times 10^{-10}$), B2 (\textbf{44.12\%}, $\Delta=+0.56$, $[0.37,0.71]$, $b/c=19/0$, $p_{\mathrm{Holm}}=1.14\times 10^{-5}$), B4 (\textbf{52.94\%}, $\Delta=+0.47$, $[0.28,0.63]$, $b/c=16/0$, $p_{\mathrm{Holm}}=6.10\times 10^{-5}$), and \textbf{B5} (\textbf{61.76\%}, $\Delta=+0.38$, $[0.21,0.55]$, $b/c=13/0$, $p_{\mathrm{Holm}}=2.44\times 10^{-4}$). All kill-rate $\hat{A}_{12}\ge 0.6912$. \textbf{13 mutants} were killed uniquely by MR; dropping MR2--MR5 lost 3, 4, 8, and 1 (\code{M15\_\allowbreak{}A}) kills, with 34/34 domain localization. Per check, MR averages \textbf{2.25} wf execs (10.19 steps, 3.07 S/R) vs.\ \textbf{1.00} for B5 (4.28 steps, 4.03 S/R) and \textbf{1.00} for B2 (2.44 steps, 4.00 S/R), so we do not claim per-check speed superiority (penalized RTK MR vs.\ B5: $\hat{A}_{12}=0.4857$, $p_{\mathrm{Holm}}=0.0340$). Across the campaign, baselines exhaust survivors (300 checks; 50 for B1), giving MR the lowest total work (400 vs.\ 3,928 wf execs); elapsed times are descriptive single-campaign measurements.
 
 \begin{table}[t]
 \caption{E2 kills, six cost metrics (34 mutants; Time ms; RTK mean/med.), Exact McNemar $p_{\mathrm{Holm}}$ ($\hat{A}_{12}$).}\label{tab:e2}
@@ -137,11 +137,11 @@ All five configs recorded 0 golden false alarms (Table~\ref{tab:e2}, Fig.~\ref{f
 \toprule
 Cfg & Kill & Rate & Chks & WF Ex. & Steps & S/R & Time & RTK & McNemar $p_{\mathrm{Holm}}$ ($\hat{A}_{12}$)\\
 \midrule
-MR & 34/34 & 100.0\% & 178 & 400 & 1,778 & 504 & 104.5 & 5.24/3.0 & ---\\
-B1 & 0/34 & 0.0\% & 1,700 & 3,400 & 14,600 & 0 & 477.9 & --- & $4.66{\times}10^{-10}$ (1.000)\\
-B2 & 15/34 & 44.1\% & 5,728 & 5,728 & 13,977 & 22,912 & 864.2 & 1.87/2.0 & $1.14{\times}10^{-5}$ (0.779)\\
-B4 & 18/34 & 52.9\% & 4,833 & 9,666 & 41,266 & 9,666 & 2159.4 & 1.83/2.0 & $6.10{\times}10^{-5}$ (0.735)\\
-B5 & 21/34 & 61.8\% & 3,928 & 3,928 & 16,819 & 15,812 & 976.5 & 1.33/1.0 & $2.44{\times}10^{-4}$ (0.691)\\
+MR & 34/34 & 100.0\% & 178 & 400 & 1,813 & 546 & 103.6 & 5.24/3.0 & ---\\
+B1 & 0/34 & 0.0\% & 1,700 & 3,400 & 14,600 & 0 & 454.9 & --- & $4.66{\times}10^{-10}$ (1.000)\\
+B2 & 15/34 & 44.1\% & 5,728 & 5,728 & 13,977 & 22,912 & 877.2 & 1.87/2.0 & $1.14{\times}10^{-5}$ (0.779)\\
+B4 & 18/34 & 52.9\% & 4,833 & 9,666 & 41,266 & 9,666 & 2133.2 & 1.83/2.0 & $6.10{\times}10^{-5}$ (0.735)\\
+B5 & 21/34 & 61.8\% & 3,928 & 3,928 & 16,819 & 15,812 & 915.4 & 1.33/1.0 & $2.44{\times}10^{-4}$ (0.691)\\
 \bottomrule
 \end{tabular}
 \end{table}

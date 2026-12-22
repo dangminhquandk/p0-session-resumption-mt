@@ -66,12 +66,14 @@ supplementary:
 	$(PYTHON) -c "import pathlib, re; log = pathlib.Path('paper/supplementary.log').read_text(errors='ignore'); bad = [w for w in ('LaTeX Warning: Citation', 'LaTeX Warning: Reference', 'There were undefined', 'multiply-defined labels') if w in log]; assert not bad, bad; ov = [float(x) for x in re.findall(r'Overfull \\\\hbox \(([0-9.]+)pt too wide\)', log) if float(x) > 2.0]; assert not ov, f'Overfull > 2pt: {ov}'; m = re.search(r'Output written on supplementary\.pdf \((\d+) pages,', log); assert m, 'supplementary.pdf not written'; print(f'[supplementary] Build OK: {m.group(1)} pages, 0 ref warnings, 0 overfull > 2.0pt')"
 	rm -f paper/supplementary.aux paper/supplementary.bbl paper/supplementary.blg paper/supplementary.log paper/supplementary.out paper/supplementary.toc paper/supplementary.fls paper/supplementary.fdb_latexmk paper/supplementary.synctex.gz
 
+REPO_NAME := $(notdir $(CURDIR))
+
 package: paper supplementary
 	cp -f paper/paper.pdf ../new_paper.pdf
 	cp -f paper/paper.pdf ../P0_Boundary_State_MT_CCIS_8pages.pdf
 	cp -f paper/supplementary.pdf ../P0_Supplementary_Material.pdf
 	rm -f ../p0-session-resumption-mt-submission.zip
-	cd .. && zip -r p0-session-resumption-mt-submission.zip p0-session-resumption-mt-gh -x "p0-session-resumption-mt-gh/.git/*" "p0-session-resumption-mt-gh/.venv/*" "*/__pycache__/*" "p0-session-resumption-mt-gh/.pytest_cache/*" "*.pyc" "*.DS_Store" "p0-session-resumption-mt-gh/paper/*.aux" "p0-session-resumption-mt-gh/paper/*.log" "p0-session-resumption-mt-gh/paper/*.blg" "p0-session-resumption-mt-gh/paper/*.bbl" "p0-session-resumption-mt-gh/paper/*.out" "p0-session-resumption-mt-gh/paper/*.toc" "p0-session-resumption-mt-gh/paper/*.synctex.gz" >/dev/null
+	cd .. && zip -r p0-session-resumption-mt-submission.zip "$(REPO_NAME)" -x "$(REPO_NAME)/.git/*" "$(REPO_NAME)/.venv/*" "*/__pycache__/*" "$(REPO_NAME)/.pytest_cache/*" "*.pyc" "*.DS_Store" "$(REPO_NAME)/paper/*.aux" "$(REPO_NAME)/paper/*.log" "$(REPO_NAME)/paper/*.blg" "$(REPO_NAME)/paper/*.bbl" "$(REPO_NAME)/paper/*.out" "$(REPO_NAME)/paper/*.toc" "$(REPO_NAME)/paper/*.synctex.gz" >/dev/null
 	@echo "[package] Synchronized PDFs and clean submission ZIP created."
 
 spec:

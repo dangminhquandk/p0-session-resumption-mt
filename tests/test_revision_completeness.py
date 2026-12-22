@@ -109,11 +109,11 @@ def test_cost_accounting_exactness_across_mrs_and_baselines() -> None:
     r3 = check_mr3("A", inp_a, cut_k=1, clock_seed=7)
     assert r3.workflow_executions == 3
     assert r3.executed_steps == 2 * m_a + 1
-    assert r3.save_ops == 2 and r3.restore_ops == 3
+    assert r3.save_ops == 2 and r3.restore_ops == 4
 
     r4 = check_mr4("A", inp_a, cut_k=5, clock_seed=7)
     assert r4.workflow_executions == 2
-    assert r4.executed_steps == 2 * m_a + 1
+    assert r4.executed_steps == 2 * m_a + 2
     assert r4.save_ops == 1 and r4.restore_ops == 1
 
     r5 = check_mr5("A", inp_a, cut_k=1, clock_seed=7)

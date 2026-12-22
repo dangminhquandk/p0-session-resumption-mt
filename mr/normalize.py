@@ -40,17 +40,17 @@ class _IdCanonicalizer:
         self._inv_map: dict[str, str] = {}
 
     def canonical_id(self, value: Any) -> Any:
-        if value is None or value == "":
+        if not isinstance(value, str) or value == "":
             return value
-        key = repr(value) if not isinstance(value, str) else f"s:{value}"
+        key = f"s:{value}"
         if key not in self._id_map:
             self._id_map[key] = f"id_{len(self._id_map)}"
         return self._id_map[key]
 
     def canonical_invoice(self, value: Any) -> Any:
-        if value is None or value == "":
+        if not isinstance(value, str) or value == "":
             return value
-        key = repr(value) if not isinstance(value, str) else f"s:{value}"
+        key = f"s:{value}"
         if key not in self._inv_map:
             self._inv_map[key] = f"inv_{len(self._inv_map)}"
         return self._inv_map[key]

@@ -139,14 +139,12 @@ Với mỗi cặp so sánh (`MR vs B1`, `MR vs B2`, `MR vs B4`), `exp/e2.py` gh�
 
 ---
 
-## 6. Đối soát `280` Dòng `exp=E2` trong `data/runs.csv` & Lệnh Tự Chạy
+## 6. Đối soát `316` Dòng `exp=E2` trong `data/runs.csv` & Lệnh Tự Chạy
 
-* **Kiểm tra bản vàng (Golden):** $2 \text{ workflows (A, B)} \times 4 \text{ cấu hình chính } (\text{MR}, \text{B1}, \text{B2}, \text{B4}) = \mathbf{8}$ dòng (`mutant_id = ""`).
-* **Đánh giá trên mutant hợp lệ:** $34 \text{ mutants} \times 8 \text{ cấu hình } (4 \text{ chính} + 4 \text{ ablation } \text{MR\_no\_MR2..5}) = \mathbf{272}$ dòng.
-* **Tổng cộng:** $8 + 272 = \mathbf{280}$ dòng (ghi lũy đẳng, giữ nguyên `814` dòng `E1`).
+> *Ghi chú đồng bộ (22/12/2026):* Bản hiện hành của `data/runs.csv` gồm **`316` dòng `exp=E2`** (đã bổ sung baseline `B5` và lượt kiểm tra vàng `B5` trên cả A/B, plus các cấu hình ablation `MR_no_MR2..5`). Bảng 4 cấu hình gốc phía trên là snapshot trước phản biện 19/12; xem số liệu đầy đủ hiện hành ở [`docs/E2_Results_Summary.md`](E2_Results_Summary.md), [`tables/e2_cost_comparison.csv`](../tables/e2_cost_comparison.csv) và [`tables/e2_stats.csv`](../tables/e2_stats.csv).
 
 ```bash
-make e2          # Chạy toàn bộ E2 -> 280 dòng E2, 7 file CSV trong tables/ và figs/e2_kill_by_class.pdf|.png
-make stress-e3   # Kiểm tra ổn định thứ hạng MR > B4 > B2 > B1 qua 30 seeds -> tables/e2_e3_multiseed_ranking.csv
-make test        # Chạy pytest (gồm tests/test_e2.py & tests/test_wave1_construct_validity.py)
+make e2          # Chạy toàn bộ E2 -> 316 dòng E2, 8 file CSV trong tables/ và figs/e2_kill_by_class.pdf|.png
+make stress-e3   # Kiểm tra ổn định thứ hạng MR=B3_ctrl=B3 > B5 > B4 > B2 > B1 qua 30 seeds -> tables/e2_e3_multiseed_ranking.csv
+make test        # Chạy toàn bộ bộ kiểm thử pytest
 ```

@@ -39,19 +39,15 @@ _CUTS_B: tuple[CutPoint, ...] = (
 
 
 def _resolve_has_dependents(input_data: dict[str, Any] | None) -> bool:
-    """Resolve Workflow A branch flag consistently across top-level input and steps[1]."""
+    """Resolve Workflow A branch flag consistently with WorkflowA.run_step(1)."""
     if input_data is None:
         return True
     s1 = get_step_payload(input_data, 1)
     has_s1 = isinstance(s1, dict) and "has_dependents" in s1
-    has_top = "has_dependents" in input_data
-    if has_s1 and has_top and bool(s1["has_dependents"]) != bool(input_data["has_dependents"]):
+    s1_val = bool(s1["has_dependents"]) if has_s1 else False
+    if "has_dependents" in input_data and bool(input_data["has_dependents"]) != s1_val:
         raise ValueError("Inconsistent has_dependents between input_data and steps[1]")
-    if has_s1:
-        return bool(s1["has_dependents"])
-    if has_top:
-        return bool(input_data["has_dependents"])
-    return False
+    return s1_val
 
 
 def get_valid_cuts(workflow_id: str, input_data: dict[str, Any] | None = None) -> list[CutPoint]:
