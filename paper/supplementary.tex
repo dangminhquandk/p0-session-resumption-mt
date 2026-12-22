@@ -22,7 +22,7 @@
 \email{author@institution.example}}
 \maketitle
 
-\noindent This companion document provides full formal proofs (S1), a property-by-property related-work matrix (S2), the complete 36-mutant independent specification audit and equivalence proofs (S3), E2 six-metric cost and statistical tables (S4), uncontrolled and controlled E3 tables across 5 and 30 seeds (S5), and the complete 102-combination ($34\times 3$) E4 fault-masking and paired McNemar normalization tables (S6). All numeric tables are generated directly from repository CSV artifacts.
+\noindent This companion document provides full formal proofs (S1), a property-by-property related-work matrix (S2), the complete 36-mutant independent specification audit and equivalence proofs (S3), E2 six-metric cost and statistical tables (S4), uncontrolled and controlled E3 tables across 5 and 30 seeds (S5), and the complete 102-combination ($34\times 3$) E4 fault-masking and paired McNemar normalization tables (S6). Numeric table entries are transcribed from repository CSV artifacts. Pooled E4 counts repeat the same 34 mutants across three noise levels.
 
 \section*{S1. Formal Conditional Sufficiency Proof and Counterexamples}
 \noindent\textbf{Execution configuration.} A multi-step workflow $W$ executes over input $x=(\pi,u,d,\mathit{op\_id})$ where $\pi=(p_1,\dots,p_m)$ is the sequence of step payloads, $u$ is the authenticated user, $d$ is the device, and $\mathit{op\_id}$ is the operation idempotency key. At step index $k\in\{1,\dots,m\}$, the system configuration is $S_k=(\sigma_k,\Sigma_k)$, separating volatile session state $\sigma_k$ from persistent backend state $\Sigma_k$ (submission store or SQLite ledger). Let $j(k)$ be the number of steps completed along the valid execution path up to and including $k$, and $r=m(x)-j(k)$ be the remaining step count.
@@ -39,7 +39,7 @@
 
 \noindent\textbf{Corollary 1 (Repeated Cuts for MR2).} \emph{For any non-decreasing cut chain $C=(k_1\le\dots\le k_q)\subseteq\mathcal{K}(x)$, if (O1)--(O3) hold at every restored configuration along $C$, then $\mathrm{Obs}_{N_3}(\mathrm{Resume}_C(x))=\mathrm{Obs}_{N_3}(W(x))$.} Proof follows by induction on $q$, removing restores from last cut $k_q$ to first cut $k_1$ via Proposition~1.
 
-\noindent\textbf{Counterexample (Idempotence $\not\Rightarrow$ Sufficiency).} Suppose $\mathrm{Restore}(B,u,d)$ ignores $B$ and overwrites all user payloads with a fixed constant record $D_{\mathrm{const}}$. Then for every snapshot $B$, $\mathrm{Save}(\mathrm{Restore}(\mathrm{Save}(S_k)))=(I_k,D_{\mathrm{const}},P_k,R_k)=\mathrm{Save}(\mathrm{Restore}(B))$, so $\mathrm{Restore}\circ\mathrm{Save}$ is idempotent on the boundary projection. Nevertheless, (O1) fails and $\mathrm{Obs}_{N_3}(\mathrm{Resume}_k(x))\neq\mathrm{Obs}_{N_3}(W(x))$ at a pre-commit cut for every input whose subsequently committed payload differs from $D_{\mathrm{const}}$. Thus idempotence is only a prerequisite check for repeated cuts (MR2), never a proof of preservation.
+\noindent\textbf{Counterexample (Idempotence $\not\Rightarrow$ Sufficiency).} On the boundary projection, let $F(I,D,P,R)=(I,D_{\mathrm{const}},P,R)$ represent a restore/save cycle that replaces payloads by a fixed record. Then $F(F(B))=F(B)$ for every boundary $B$, while (O1) fails whenever $D\neq D_{\mathrm{const}}$. At a pre-commit cut where the replaced payload affects the terminal observation and is not overwritten by later steps, resumed and continuous observations differ. P0 checks idempotence empirically in E1 before MR2 evaluation. Preservation additionally requires the obligations of Proposition~1.
 
 \section*{S2. Property-Level Related Work Matrix}
 \begin{table}[h]
@@ -50,14 +50,14 @@
 \centering
 \begin{tabular}{@{}L{2.25cm} L{2.85cm} L{2.55cm} L{1.45cm} L{2.35cm}@{}}
 \toprule
-Obligation & Prior Work Coverage & Added in P0 & Realized by & Empirical Proof\\
+Obligation & Prior Work Coverage & Added in P0 & Realized by & Empirical Evidence\\
 \midrule
 Prefix continuation & Intermittent computing (Surbatovich et al.\ OOPSLA'20; Dahiya \& Bansal VMCAI'18) & User-init.\ multi-step cuts over $B_k=(I,D,P,R)$ & MR1, MR2 & E1: 0/38 golden; E2: $-$3 kills w/o MR2\\
 Exactly-once effects & Resume contracts (Khan arXiv'26, unreviewed); Temporal/DBOS crash replay & Resumed $\mathit{op\_id}$ replay on durable store/ledger & MR4 & E1: $-$R fails 10/10 post-commit; E2: $-$8 kills w/o MR4\\
-UI data preservation & Mobile lifecycle detectors (Shan'16, Riganelli'19/'20, Guo'22) & Persistent $\Sigma$, foreign keys, branch flag $P_k$ & MR1 ($D,P$) & E2: B2 misses 19/34 mutants\\
-Identity \& device auth. & Not covered in checkpoint or DLD suites & Ownership enforcement ($I_k$) on alt.\ device / other user & MR3 & E1: $-$I fails 38/38; E2: $-$4 kills w/o MR3\\
-Deserialization order & Not covered & RFC 8259 JSON key-order invariance & MR5 & E2: $-$1 kill (\code{M15\_A}) w/o MR5\\
-Cut selection \& noise & Random/heuristic cuts; noisy UI diffs & Class-stratified $S_1$ and cumulative $N_3$ & $S_1$, $N_3$ & E3: $\Delta$AUC=+0.0050, 5.3$\times$ lower SD; E4: 0/102 masked\\
+UI data preservation & Mobile state analyses/detectors and benchmark (Shan'16, Riganelli'19/'20, Guo'22) & Persistent $\Sigma$, foreign keys, branch flag $P_k$ & MR1 ($D,P$) & E2: B2 misses 19/34 mutants\\
+Identity \& device auth. & No corresponding ownership test identified in cited studies & Ownership enforcement ($I_k$) on alt.\ device / other user & MR3 & E1: $-$I fails 38/38; E2: $-$4 kills w/o MR3\\
+Deserialization order & No corresponding test identified & RFC 8259 JSON key-order invariance & MR5 & E2: $-$1 kill (\code{M15\_A}) w/o MR5\\
+Cut selection \& noise & Random/heuristic cuts; noisy UI diffs & Class-stratified $S_1$ and cumulative $N_3$ & $S_1$, $N_3$ & E3: $\Delta$AUC=+0.0050, SD 0.0012 vs.\ 0.0064; E4: 0/102 masked\\
 \bottomrule
 \end{tabular}
 \end{table}
@@ -168,6 +168,8 @@ MR vs B5 & penalized RTK & Wilcoxon & -5.24 & -115.91 & 110.68 & [66.91,161.82] 
 \noindent\textbf{MR Ablation Summary (\code{tables/e2\_mr\_ablation.csv}):} MR (drop none): 34/34 (lost 0); MR\_\allowbreak{}no\_\allowbreak{}MR2 (drop MR2): 31/34 (lost 3); MR\_\allowbreak{}no\_\allowbreak{}MR3 (drop MR3): 30/34 (lost 4); MR\_\allowbreak{}no\_\allowbreak{}MR4 (drop MR4): 26/34 (lost 8); MR\_\allowbreak{}no\_\allowbreak{}MR5 (drop MR5): 33/34 (lost 1); B4 (drop MR2;MR3;MR4;MR5): 18/34 (lost 16).
 
 \section*{S5. E3 Uncontrolled and Controlled 5- and 30-Seed Results}
+Inference pairs 34 per-mutant summaries after averaging seeds. Wilcoxon uses SciPy method=auto, A12 compares all cross-sample pairs, and 5,000 bootstrap replicates resample mutant pairs. Holm families separate the primary AUC/final-rate metrics from checkpoint/RTK metrics. Bootstrap mean-difference intervals and signed-rank tests target different quantities. The pipeline checks golden S2 on both workflows at the first seed. The 30-seed controlled AUC comparison has 8 improved and 26 tied mutant summaries.
+
 \begin{table}[h]
 \caption{Table S6: E3 kill rates, AUC, seed dispersion, and RTK for S1, S2\_ctrl (1-to-1 matched), and S2/B3 (uncontrolled).}\label{tab:s6}
 \scriptsize
@@ -199,7 +201,7 @@ Comparison & Metric & S1 & S2\_ctrl & $\Delta$ & 95\% CI & $W$ & $p_{\mathrm{Hol
 5 seeds & kill\_\allowbreak{}rate\_\allowbreak{}25 & 1.0000 & 0.9471 & 0.0529 & [0.0000,0.1235] & 0.0 & 0.3331 & 0.5441\\
 5 seeds & kill\_\allowbreak{}rate\_\allowbreak{}50 & 1.0000 & 0.9824 & 0.0176 & [0.0000,0.0412] & 0.0 & 0.3331 & 0.5441\\
 5 seeds & kill\_\allowbreak{}rate\_\allowbreak{}300 & 1.0000 & 1.0000 & 0.0000 & [-0.1015,0.1015] & 0.0 & 1.0000 & 0.5000\\
-5 seeds & auc\_\allowbreak{}norm & 0.9762 & 0.9700 & 0.0062 & [0.0012,0.0124] & 0.0 & 0.0188 & 0.5433\\
+5 seeds & auc\_\allowbreak{}norm & 0.9762 & 0.9700 & 0.0062 & [0.0012,0.0124] & 0.0 & 0.0187 & 0.5433\\
 5 seeds & mean\_\allowbreak{}rtk & 5.1882 & 7.1471 & -1.9588 & [-3.8353,-0.3941] & 69.5 & 0.0350 & 0.4576\\
 30 seeds & kill\_\allowbreak{}rate\_\allowbreak{}25 & 1.0000 & 0.9480 & 0.0520 & [0.0078,0.1069] & 0.0 & 0.1537 & 0.5735\\
 30 seeds & kill\_\allowbreak{}rate\_\allowbreak{}50 & 1.0000 & 0.9892 & 0.0108 & [0.0029,0.0216] & 0.0 & 0.1537 & 0.5735\\
@@ -213,6 +215,8 @@ Comparison & Metric & S1 & S2\_ctrl & $\Delta$ & 95\% CI & $W$ & $p_{\mathrm{Hol
 \noindent\textbf{30-Seed Cost Totals:} S1: 5321 checks, 11962 wf execs, 54224 steps, 16506 S/R, 2554.5 ms; S2\_\allowbreak{}ctrl: 6992 checks, 15750 wf execs, 69836 steps, 22710 S/R, 3185.2 ms; S2: 9968 checks, 20704 wf execs, 89431 steps, 42836 S/R, 4438.3 ms.
 
 \section*{S6. E4 102-Cell Fault-Masking Summary and Paired McNemar Tests}
+\noindent $^*$Nominal intervals reproduce the frozen CSV calculation. Repeated mutants and reused schedules violate the independence assumption of a pooled binomial model. ALL-row intervals are provided for provenance only. Each safety combination stops at its first confirmed witness. The 10.4\% DLD reference has a per-app denominator and supports no inferential comparison with P0 golden-schedule rates.
+
 \begin{table}[h]
 \caption{Table S8: E4 fault-masking summary across all 102 combinations (\code{tables/e4\_masking\_summary.csv}).}\label{tab:s8}
 \scriptsize
@@ -220,7 +224,7 @@ Comparison & Metric & S1 & S2\_ctrl & $\Delta$ & 95\% CI & $W$ & $p_{\mathrm{Hol
 \centering
 \begin{tabular}{@{}l r r r r l r l@{}}
 \toprule
-Noise & $n$ & Genuine & Masked & Mask Rate & Wilson 95\% CI & $N_0$ Polluted & Golden FA (95\% CI)\\
+Noise & $n$ & Genuine & Masked & Mask Rate & Wilson CI$^*$ & $N_0$ Polluted & Golden FA (CI$^*$)\\
 \midrule
 Z0 & 34 & 34 & 0 & 0.0000 & [0.0000,0.1015] & 34 & 0.0000 [0.0000,0.0095]\\
 Z1 & 34 & 34 & 0 & 0.0000 & [0.0000,0.1015] & 34 & 0.0000 [0.0000,0.0095]\\
