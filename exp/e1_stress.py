@@ -131,8 +131,8 @@ def _adversarial_input_a(variant_idx: int, seed: int) -> dict[str, Any]:
         # Unicode + quotes/backslashes/semicolons + has_dependents=True with empty dependents
         base["has_dependents"] = True
         base["steps"][1] = {
-            "full_name": 'Nguyễn Đặng "Quân"; \\n',
-            "email": "quan.dang+test@vn.edu",
+            "full_name": 'Trần Minh "Anh"; \\n',
+            "email": "test.user+unicode@example.edu",
             "national_id": "001206000123",
             "has_dependents": True,
         }
