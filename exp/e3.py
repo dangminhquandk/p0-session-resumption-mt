@@ -367,19 +367,20 @@ def _aggregate_by_mutant_and_summary(
         mid = spec.mutant_id
         for strat, _ in strategies:
             seed_pairs = outcomes[strat][mid]
-            cp_rates: list[float] = []
+            cp_rates_raw: list[float] = []
             for cp in checkpoints:
                 rate = sum(1.0 for k, r in seed_pairs if k == 1 and 1 <= r <= cp) / float(n_seeds)
-                cp_rates.append(round(rate, 4))
+                cp_rates_raw.append(rate)
 
-            for idx in range(len(cp_rates) - 1):
-                if cp_rates[idx] > cp_rates[idx + 1]:
+            for idx in range(len(cp_rates_raw) - 1):
+                if cp_rates_raw[idx] > cp_rates_raw[idx + 1]:
                     raise AssertionError(
-                        f"Non-monotonic kill curve for {mid} ({strat}): {cp_rates}"
+                        f"Non-monotonic kill curve for {mid} ({strat}): {cp_rates_raw}"
                     )
 
-            auc_val = round(compute_normalized_auc(cp_rates, checkpoints, budget), 6)
+            auc_raw = compute_normalized_auc(cp_rates_raw, checkpoints, budget)
             censored_rtks = [r if k == 1 else budget + 1 for k, r in seed_pairs]
+            mean_rtk_raw = float(statistics.mean(censored_rtks))
 
             row = {
                 "mutant_id": mid,
@@ -387,16 +388,19 @@ def _aggregate_by_mutant_and_summary(
                 "workflow": spec.workflow,
                 "fault_class": spec.fault_class,
                 "strategy": strat,
-                "kr_10": cp_rates[0],
-                "kr_25": cp_rates[1],
-                "kr_50": cp_rates[2],
-                "kr_100": cp_rates[3],
-                "kr_300": cp_rates[4],
-                "auc_norm": auc_val,
+                "kr_10": round(cp_rates_raw[0], 4),
+                "kr_25": round(cp_rates_raw[1], 4),
+                "kr_50": round(cp_rates_raw[2], 4),
+                "kr_100": round(cp_rates_raw[3], 4),
+                "kr_300": round(cp_rates_raw[4], 4),
+                "auc_norm": round(auc_raw, 6),
                 "median_runs_to_kill": round(float(statistics.median(censored_rtks)), 2),
-                "mean_runs_to_kill": round(float(statistics.mean(censored_rtks)), 2),
+                "mean_runs_to_kill": round(mean_rtk_raw, 2),
                 "min_runs_to_kill": int(min(censored_rtks)),
                 "max_runs_to_kill": int(max(censored_rtks)),
+                "_kr_raw": dict(zip(checkpoints, cp_rates_raw)),
+                "_auc_raw": auc_raw,
+                "_mean_rtk_raw": mean_rtk_raw,
             }
             by_mutant_rows.append(row)
             by_mutant_lookup[(strat, mid)] = row
@@ -407,15 +411,15 @@ def _aggregate_by_mutant_and_summary(
 
     for strat, cfg_label in strategies:
         strat_rows = [by_mutant_lookup[(strat, m.mutant_id)] for m in valid_mutants]
-        mean_cp_rates = [
-            round(float(statistics.mean(r[f"kr_{cp}"] for r in strat_rows)), 4)
+        mean_cp_rates_raw = [
+            float(statistics.mean(r["_kr_raw"][cp] for r in strat_rows))
             for cp in checkpoints
         ]
-        for idx in range(len(mean_cp_rates) - 1):
-            if mean_cp_rates[idx] > mean_cp_rates[idx + 1]:
-                raise AssertionError(f"Non-monotonic aggregate curve for {strat}: {mean_cp_rates}")
+        for idx in range(len(mean_cp_rates_raw) - 1):
+            if mean_cp_rates_raw[idx] > mean_cp_rates_raw[idx + 1]:
+                raise AssertionError(f"Non-monotonic aggregate curve for {strat}: {mean_cp_rates_raw}")
 
-        auc_agg = round(compute_normalized_auc(mean_cp_rates, checkpoints, budget), 4)
+        auc_agg = round(compute_normalized_auc(mean_cp_rates_raw, checkpoints, budget), 4)
         pooled_rtks = [
             (r if k == 1 else budget + 1)
             for m in valid_mutants
@@ -429,14 +433,14 @@ def _aggregate_by_mutant_and_summary(
                 "n_mutants": n_valid,
                 "n_seeds": n_seeds,
                 "budget": budget,
-                "kr_10": mean_cp_rates[0],
-                "kr_25": mean_cp_rates[1],
-                "kr_50": mean_cp_rates[2],
-                "kr_100": mean_cp_rates[3],
-                "kr_300": mean_cp_rates[4],
+                "kr_10": round(mean_cp_rates_raw[0], 4),
+                "kr_25": round(mean_cp_rates_raw[1], 4),
+                "kr_50": round(mean_cp_rates_raw[2], 4),
+                "kr_100": round(mean_cp_rates_raw[3], 4),
+                "kr_300": round(mean_cp_rates_raw[4], 4),
                 "auc_norm": auc_agg,
                 "median_mutant_rtk": round(float(statistics.median(r["median_runs_to_kill"] for r in strat_rows)), 2),
-                "mean_mutant_rtk": round(float(statistics.mean(r["mean_runs_to_kill"] for r in strat_rows)), 2),
+                "mean_mutant_rtk": round(float(statistics.mean(pooled_rtks)), 2),
                 "pooled_median_rtk": round(float(statistics.median(pooled_rtks)), 2),
             }
         )
@@ -459,6 +463,10 @@ def _aggregate_by_mutant_and_summary(
     return by_mutant_rows, by_mutant_lookup, summary_rows, seed_curves
 
 
+def _format_p(p: float) -> float:
+    return round(p, 8) if (p == 0.0 or p >= 1e-6) else float(f"{p:.6e}")
+
+
 def _compute_e3_stats(
     valid_mutants: Sequence[Any],
     by_mutant_lookup: dict[tuple[str, str], dict[str, Any]],
@@ -478,8 +486,8 @@ def _compute_e3_stats(
             metrics.append(
                 (
                     f"kill_rate_{cp}",
-                    [float(by_mutant_lookup[(s1_key, m.mutant_id)][f"kr_{cp}"]) for m in valid_mutants],
-                    [float(by_mutant_lookup[(s2_key, m.mutant_id)][f"kr_{cp}"]) for m in valid_mutants],
+                    [float(by_mutant_lookup[(s1_key, m.mutant_id)]["_kr_raw"][cp]) for m in valid_mutants],
+                    [float(by_mutant_lookup[(s2_key, m.mutant_id)]["_kr_raw"][cp]) for m in valid_mutants],
                     False,
                 )
             )
@@ -487,14 +495,14 @@ def _compute_e3_stats(
         [
             (
                 "kill_rate_300",
-                [float(by_mutant_lookup[(s1_key, m.mutant_id)]["kr_300"]) for m in valid_mutants],
-                [float(by_mutant_lookup[(s2_key, m.mutant_id)]["kr_300"]) for m in valid_mutants],
+                [float(by_mutant_lookup[(s1_key, m.mutant_id)]["_kr_raw"][300]) for m in valid_mutants],
+                [float(by_mutant_lookup[(s2_key, m.mutant_id)]["_kr_raw"][300]) for m in valid_mutants],
                 True,
             ),
             (
                 "auc_norm",
-                [float(by_mutant_lookup[(s1_key, m.mutant_id)]["auc_norm"]) for m in valid_mutants],
-                [float(by_mutant_lookup[(s2_key, m.mutant_id)]["auc_norm"]) for m in valid_mutants],
+                [float(by_mutant_lookup[(s1_key, m.mutant_id)]["_auc_raw"]) for m in valid_mutants],
+                [float(by_mutant_lookup[(s2_key, m.mutant_id)]["_auc_raw"]) for m in valid_mutants],
                 True,
             ),
         ]
@@ -503,8 +511,8 @@ def _compute_e3_stats(
         metrics.append(
             (
                 "mean_rtk",
-                [float(by_mutant_lookup[(s1_key, m.mutant_id)]["mean_runs_to_kill"]) for m in valid_mutants],
-                [float(by_mutant_lookup[(s2_key, m.mutant_id)]["mean_runs_to_kill"]) for m in valid_mutants],
+                [float(by_mutant_lookup[(s1_key, m.mutant_id)]["_mean_rtk_raw"]) for m in valid_mutants],
+                [float(by_mutant_lookup[(s2_key, m.mutant_id)]["_mean_rtk_raw"]) for m in valid_mutants],
                 False,
             )
         )
@@ -524,7 +532,7 @@ def _compute_e3_stats(
             mc_b, mc_c, mc_p = exact_mcnemar_test(v1, v2, alternative="two-sided")
             mc_b_s: Any = mc_b
             mc_c_s: Any = mc_c
-            mc_p_s: Any = round(mc_p, 8)
+            mc_p_s: Any = _format_p(mc_p)
         else:
             diff_m, ci_lo, ci_hi = paired_diff_bootstrap_ci(
                 v1,
@@ -551,7 +559,7 @@ def _compute_e3_stats(
                 "mcnemar_c": mc_c_s,
                 "mcnemar_p": mc_p_s,
                 "wilcoxon_stat": round(w_stat, 4),
-                "p_value": round(p_val, 8),
+                "p_value": _format_p(p_val),
                 "a12": round(a12, 4),
                 "threshold_a12": a12_threshold,
                 "trend_threshold_a12": a12_trend_threshold,
@@ -567,11 +575,11 @@ def _compute_e3_stats(
             cp_pvals.append(p_val)
 
     for idx, p_adj in zip(primary_indices, holm_step_down(primary_pvals)):
-        raw_stats[idx]["p_value_holm"] = round(p_adj, 8)
+        raw_stats[idx]["p_value_holm"] = _format_p(p_adj)
         raw_stats[idx]["significant_005"] = int(p_adj < 0.05)
     if cp_indices:
         for idx, p_adj in zip(cp_indices, holm_step_down(cp_pvals)):
-            raw_stats[idx]["p_value_holm"] = round(p_adj, 8)
+            raw_stats[idx]["p_value_holm"] = _format_p(p_adj)
             raw_stats[idx]["significant_005"] = int(p_adj < 0.05)
     return raw_stats
 
@@ -847,7 +855,7 @@ def run_e3(
             seed_pairs: list[tuple[int, int]] = []
             for spec in valid_mutants:
                 bf, sf = spec.make_factories()
-                k_res, rtk_res, _, cdict = _run_schedules_until_kill_with_cost(
+                k_res, rtk_res, ctrl_record, cdict = _run_schedules_until_kill_with_cost(
                     schedules=scheds_ctrl_wf[strat][spec.workflow],
                     config_label=cfg_label,
                     strategy=strat,
@@ -859,6 +867,8 @@ def run_e3(
                     backend_factory=bf,
                     session_factory=sf,
                 )
+                if strat == "S2_ctrl" or seed not in seeds:
+                    e3_records.append(ctrl_record)
                 for ck in ctrl_cost_totals[strat]:
                     ctrl_cost_totals[strat][ck] += cdict[ck]
                 ctrl_rtk_cens[strat].append(rtk_res if k_res == 1 else (budget + 1))

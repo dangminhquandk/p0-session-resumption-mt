@@ -1,4 +1,4 @@
-"""Multi-seed E2/E3 ranking stability stress harness across all 5 methods (MR, B3, B4, B2, B1)."""
+"""Multi-seed E2/E3 ranking stability stress harness across all seven methods (MR, B3_ctrl, B3, B5, B4, B2, B1)."""
 
 from __future__ import annotations
 
@@ -194,7 +194,7 @@ def run_multiseed_ranking(
         a12_b1 = round(vargha_delaney_a12(mr_kills, b1_kill_vec), 4)
         a12_b2 = round(vargha_delaney_a12(mr_kills, b2_kills), 4)
         a12_b4 = round(vargha_delaney_a12(mr_kills, b4_kills), 4)
-        rank_ok = int(mr_killed == n_valid and b3_killed == n_valid and mr_killed > b4_killed > b2_killed > b1_killed_total)
+        rank_ok = int(mr_killed == b3_ctrl_killed == b3_killed == n_valid and mr_killed > b5_killed > b4_killed > b2_killed > b1_killed_total)
 
         row = {
             "seed": seed,
@@ -233,12 +233,12 @@ def run_multiseed_ranking(
             writer.writerow([row[col] for col in MULTISEED_RANKING_COLUMNS])
 
     if any(r["strict_kill_rank_holds"] != 1 for r in rows):
-        raise AssertionError("Multi-seed ranking invariant MR(34) > B4 > B2 > B1 failed on at least one seed")
+        raise AssertionError("Multi-seed ranking invariant MR=B3_ctrl=B3(34) > B5 > B4 > B2 > B1 failed on at least one seed")
 
     if verbose:
         n_ok = sum(r["strict_kill_rank_holds"] for r in rows)
         print(
-            f"[STRESS-E3] Verified {len(rows)} seeds: strict ranking MR=34 > B4 > B2 > B1 held on {n_ok}/{len(rows)} seeds -> {out_csv}"
+            f"[STRESS-E3] Verified {len(rows)} seeds: strict ranking MR=B3_ctrl=B3=34 > B5 > B4 > B2 > B1 held on {n_ok}/{len(rows)} seeds -> {out_csv}"
         )
     return rows
 

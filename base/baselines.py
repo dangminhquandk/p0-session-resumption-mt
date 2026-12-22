@@ -24,6 +24,7 @@ from mr.relations import (
     check_mr5,
     run_continuous,
 )
+from sut.inspection import check_persistent_invariants
 from sut.reference import reference_observe
 
 CONFIG_ACTIVE_MRS: dict[str, tuple[str, ...]] = {
@@ -363,10 +364,13 @@ def check_b5_interrupted_e2e_ref(
                 save_ops=save_ops,
                 restore_ops=restore_ops,
             )
+        term_diffs = ["workflow_not_terminated"] if sut_curr.get_next_step() is not None else []
         sut_curr.finalize_resumed_session()
 
-        norm_post = normalize_obs(sut_curr.observe(), norm_level)
-        diffs = diff_normalized_obs(ref_norm, norm_post)
+        obs_curr = sut_curr.observe()
+        inv_diffs = check_persistent_invariants(workflow_id, backend, obs_curr)
+        norm_post = normalize_obs(obs_curr, norm_level)
+        diffs = sorted(set(diff_normalized_obs(ref_norm, norm_post) + inv_diffs + term_diffs))
         if diffs:
             return CheckResult(
                 killed=1,

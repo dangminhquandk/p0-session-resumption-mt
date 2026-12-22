@@ -13,7 +13,6 @@ from scipy import stats as scipy_stats
 import yaml
 
 from base.baselines import check_b2_dld_style, execute_mr_schedule
-from exp.e2 import _EXPECTED_LOCALIZATION_SPEC
 from exp.plots import plot_e4_component_ablation, plot_e4_false_alarms
 from exp.schema import RunRecord, rewrite_runs_csv_for_exp
 from exp.stats import (
@@ -100,6 +99,10 @@ E4_SAFETY_COLUMNS: tuple[str, ...] = (
     "n3_diff_fields",
     "golden_same_sched_n3_fa",
     "biz_fault_attributed",
+    "independent_contract",
+    "independent_diff_fields",
+    "independent_clock_seed",
+    "independent_noise_seed",
     "masked_by_n3",
 )
 
@@ -410,22 +413,17 @@ def _run_paired_mcnemar_family(
                 "mcnemar_b": mc_b,
                 "mcnemar_c": mc_c,
                 "z_stat": round(z_stat, 4),
-                "p_value": round(mc_p, 8),
+                "p_value": _format_p(mc_p),
             }
         )
     for entry, p_adj in zip(entries, holm_step_down(pvals)):
-        entry["p_value_holm"] = round(p_adj, 8)
+        entry["p_value_holm"] = _format_p(p_adj)
         entry["significant_005"] = int(p_adj < 0.05)
     return entries
 
 
-def _domain_matches(diff_fields: list[str], fault_class: str) -> bool:
-    _, domain_tokens = _EXPECTED_LOCALIZATION_SPEC[fault_class]
-    return any(
-        df == tok or (tok.endswith(".") and df.startswith(tok))
-        for df in diff_fields
-        for tok in domain_tokens
-    )
+def _format_p(p: float) -> float:
+    return round(p, 8) if (p == 0.0 or p >= 1e-6) else float(f"{p:.6e}")
 
 
 def _evaluate_mutant_noisy_schedules(
@@ -725,7 +723,7 @@ def run_e4(
             scheds = eval_schedules[wf]
             base_noise_seed = base_seed + 950_000 + z_idx * 50_000 + m_idx * 100
 
-            n0_k, n0_rtk, n0_mr, n0_diffs, _, _, n0_ms = _evaluate_mutant_noisy_schedules(
+            n0_k, n0_rtk, n0_mr, n0_diffs, n0_sched, _, n0_ms = _evaluate_mutant_noisy_schedules(
                 spec=spec,
                 schedules=scheds,
                 noise_level=z_lvl,
@@ -750,7 +748,40 @@ def run_e4(
                     norm_level="N3",
                     noise_seed=kill_noise_seed,
                 )
-            biz_attributed = int(n3_k == 1 and _domain_matches(n3_diffs, spec.fault_class))
+            independent_diffs: list[str] = []
+            if kill_sched is not None:
+                from mr.normalize import normalize_obs
+                from mut.independent_oracle import (
+                    _check_spec_auth,
+                    _check_spec_cont_1,
+                    _check_spec_cont_2,
+                    _check_spec_idemp,
+                    _check_spec_json,
+                )
+                from sut.reference import reference_observe
+
+                bf_ind, sf_ind = spec.make_factories()
+                bf_ind, sf_ind = make_noisy_factories(z_lvl, kill_noise_seed, bf_ind, sf_ind)
+                sc = kill_sched
+                checker = {
+                    "MR1": _check_spec_cont_1,
+                    "MR2": _check_spec_cont_2,
+                    "MR3": _check_spec_auth,
+                    "MR4": _check_spec_idemp,
+                    "MR5": _check_spec_json,
+                }[sc.mr_name]
+                cut = sc.cut_chain if sc.mr_name == "MR2" else sc.cut_chain[0]
+                independent_diffs = checker(
+                    wf,
+                    sc.input_data,
+                    cut,
+                    sc.clock_seed,
+                    bf_ind,
+                    sf_ind,
+                    normalize_obs(reference_observe(wf, sc.input_data)),
+                    "N3",
+                )
+            biz_attributed = int(bool(set(independent_diffs) & set(n3_diffs)))
             genuine_detected = int(n3_k == 1 and golden_same_fa == 0 and biz_attributed == 1)
             masked = int(1 - genuine_detected)
 
@@ -772,6 +803,10 @@ def run_e4(
                     "n3_diff_fields": ";".join(n3_diffs),
                     "golden_same_sched_n3_fa": golden_same_fa,
                     "biz_fault_attributed": biz_attributed,
+                    "independent_contract": kill_sched.mr_name if kill_sched is not None else "",
+                    "independent_diff_fields": ";".join(independent_diffs),
+                    "independent_clock_seed": kill_sched.clock_seed if kill_sched is not None else "",
+                    "independent_noise_seed": kill_noise_seed if kill_sched is not None else "",
                     "masked_by_n3": masked,
                 }
             )
@@ -779,6 +814,7 @@ def run_e4(
                 ("N0", n0_k, n0_rtk, n0_mr, n0_diffs, n0_ms),
                 ("N3", n3_k, n3_rtk, n3_mr, n3_diffs, n3_ms),
             ):
+                record_sched = kill_sched if n_lvl == "N3" else n0_sched
                 e4_records.append(
                     RunRecord(
                         exp="E4",
@@ -787,10 +823,10 @@ def run_e4(
                         config="MR_safety",
                         strategy="S1",
                         seed=base_noise_seed,
-                        schedule_id=kill_sched.schedule_id if (n_lvl == "N3" and kill_sched is not None) else f"safety_{wf}_{z_lvl}_{n_lvl}",
-                        cut_k=",".join(str(k) for k in kill_sched.cut_chain) if (n_lvl == "N3" and kill_sched is not None) else "",
-                        cut_class=kill_sched.cut_class if (n_lvl == "N3" and kill_sched is not None) else "",
-                        n_interrupts=kill_sched.n_interrupts if (n_lvl == "N3" and kill_sched is not None) else 0,
+                        schedule_id=record_sched.schedule_id if record_sched is not None else f"safety_{wf}_{z_lvl}_{n_lvl}",
+                        cut_k=",".join(str(k) for k in record_sched.cut_chain) if record_sched is not None else "",
+                        cut_class=record_sched.cut_class if record_sched is not None else "",
+                        n_interrupts=record_sched.n_interrupts if record_sched is not None else 0,
                         killed=k_v,
                         mr_violated=mr_v,
                         diff_fields=";".join(diffs_v),

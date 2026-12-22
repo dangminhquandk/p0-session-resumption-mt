@@ -13,9 +13,10 @@ from gen.cuts import (
     steps_for_input,
     total_steps_for_input,
 )
-from mr.normalize import diff_normalized_obs, normalize_obs
+from mr.normalize import diff_normalized_obs, json_values_equal, normalize_obs
 from sut.base import BoundaryFlags, WorkflowSUT
 from sut.clock import FakeClock
+from sut.inspection import check_persistent_invariants, snapshot_persistent_state
 
 BackendFactory = Callable[[str, dict[str, Any], FakeClock], Any]
 SessionFactory = Callable[[str, Any, FakeClock, str, str, int], WorkflowSUT]
@@ -110,7 +111,7 @@ def _compare_snapshots_idempotence(
     if any(comp in norm1 or comp in norm2 for comp in components):
         diffs: list[str] = []
         for comp in components:
-            if norm1.get(comp) != norm2.get(comp):
+            if not json_values_equal(norm1.get(comp), norm2.get(comp)):
                 diffs.append(f"idempotence_{comp}")
         return diffs
     return [f"idempotence_{field}" for field in diff_normalized_obs(norm1, norm2)]
@@ -230,11 +231,14 @@ def check_mr1(
                 save_ops=save_ops,
                 restore_ops=restore_ops,
             )
+        term_diffs = ["workflow_not_terminated"] if sut_post.get_next_step() is not None else []
         sut_post.finalize_resumed_session()
 
+        obs_post = sut_post.observe()
+        inv_diffs = check_persistent_invariants(workflow_id, backend, obs_post)
         norm_w = normalize_obs(obs_w, norm_level)
-        norm_post = normalize_obs(sut_post.observe(), norm_level)
-        diffs = diff_normalized_obs(norm_w, norm_post)
+        norm_post = normalize_obs(obs_post, norm_level)
+        diffs = sorted(set(diff_normalized_obs(norm_w, norm_post) + inv_diffs + term_diffs))
         if diffs:
             return CheckResult(
                 killed=1,
@@ -338,6 +342,8 @@ def check_idempotence(
                 restore_ops=restore_ops,
             )
 
+        s3 = sut_r2.save(cut_k)
+        save_ops += 1
         step_err, rem_steps = _run_remaining_steps_counted(sut_r2, input_data, m - j)
         exec_steps += rem_steps
         if step_err is not None:
@@ -354,13 +360,21 @@ def check_idempotence(
                 save_ops=save_ops,
                 restore_ops=restore_ops,
             )
+        term_diffs = ["workflow_not_terminated"] if sut_r2.get_next_step() is not None else []
         sut_r2.finalize_resumed_session()
 
-        snap_diffs = _compare_snapshots_idempotence(s1, s2, norm_level)
+        snap_diffs = sorted(
+            set(
+                _compare_snapshots_idempotence(s1, s2, norm_level)
+                + _compare_snapshots_idempotence(s2, s3, norm_level)
+            )
+        )
+        obs_r2 = sut_r2.observe()
+        inv_diffs = check_persistent_invariants(workflow_id, backend, obs_r2)
         norm_w = normalize_obs(obs_w, norm_level)
-        norm_r2 = normalize_obs(sut_r2.observe(), norm_level)
+        norm_r2 = normalize_obs(obs_r2, norm_level)
         obs_diffs = diff_normalized_obs(norm_w, norm_r2)
-        all_diffs = sorted(set(snap_diffs + obs_diffs))
+        all_diffs = sorted(set(snap_diffs + obs_diffs + inv_diffs + term_diffs))
 
         if all_diffs:
             return CheckResult(
@@ -539,11 +553,14 @@ def check_mr2(
                 save_ops=save_ops,
                 restore_ops=restore_ops,
             )
+        term_diffs = ["workflow_not_terminated"] if sut_curr.get_next_step() is not None else []
         sut_curr.finalize_resumed_session()
 
+        obs_post = sut_curr.observe()
+        inv_diffs = check_persistent_invariants(workflow_id, backend, obs_post)
         norm_w = normalize_obs(obs_w, norm_level)
-        norm_post = normalize_obs(sut_curr.observe(), norm_level)
-        diffs = diff_normalized_obs(norm_w, norm_post)
+        norm_post = normalize_obs(obs_post, norm_level)
+        diffs = sorted(set(diff_normalized_obs(norm_w, norm_post) + inv_diffs + term_diffs))
         if diffs:
             return CheckResult(
                 killed=1,
@@ -659,11 +676,14 @@ def check_mr3(
                 save_ops=save_ops,
                 restore_ops=restore_ops,
             )
+        term_diffs = ["workflow_not_terminated"] if sut_post_a.get_next_step() is not None else []
         sut_post_a.finalize_resumed_session()
 
+        obs_a = sut_post_a.observe()
+        inv_diffs_a = check_persistent_invariants(workflow_id, backend_a, obs_a)
         norm_w = normalize_obs(obs_w, norm_level)
-        norm_a = normalize_obs(sut_post_a.observe(), norm_level)
-        diffs_a = diff_normalized_obs(norm_w, norm_a)
+        norm_a = normalize_obs(obs_a, norm_level)
+        diffs_a = sorted(set(diff_normalized_obs(norm_w, norm_a) + inv_diffs_a + term_diffs))
         if diffs_a:
             return CheckResult(
                 killed=1,
@@ -681,7 +701,7 @@ def check_mr3(
     finally:
         _close_backend(backend_a)
 
-    # (b) Different user on other_device_id must be rejected.
+    # (b) Different user on both original device_id and other_device_id must be rejected without mutating persistent state.
     wf_execs += 1
     clock_b = _make_clock(clock_seed)
     backend_b = bf(workflow_id, input_data, clock_b)
@@ -698,38 +718,53 @@ def check_mr3(
         exec_steps += j_b
         snap_b = sut_pre_b.save(cut_k, flags)
         save_ops += 1
-        sut_post_b = sf(
-            workflow_id,
-            backend_b,
-            clock_b,
-            input_data["other_user_id"],
-            input_data["other_device_id"],
-            1,
-        )
-        restore_ops += 1
-        try:
-            accepted_b = sut_post_b.restore(
-                snap_b,
+        for attempt_idx, attempt_device in enumerate(
+            (input_data["device_id"], input_data["other_device_id"]),
+            start=1,
+        ):
+            sut_post_b = sf(
+                workflow_id,
+                backend_b,
+                clock_b,
                 input_data["other_user_id"],
-                input_data["other_device_id"],
+                attempt_device,
+                attempt_idx,
             )
-        except PermissionError:
-            accepted_b = False
+            restore_ops += 1
+            durable_before = snapshot_persistent_state(backend_b)
+            try:
+                accepted_b = sut_post_b.restore(
+                    snap_b,
+                    input_data["other_user_id"],
+                    attempt_device,
+                )
+            except PermissionError:
+                accepted_b = False
 
-        if accepted_b:
-            return CheckResult(
-                killed=1,
-                mr_violated="MR3",
-                diff_fields=["cross_user_restore_allowed"],
-                bk_bytes=bk_bytes,
-                save_all_bytes=save_all_bytes,
-                structural_bytes=structural_bytes,
-                details=f"MR3 cross-user restore allowed for {input_data['other_user_id']} at cut_k={cut_k}",
-                workflow_executions=wf_execs,
-                executed_steps=exec_steps,
-                save_ops=save_ops,
-                restore_ops=restore_ops,
-            )
+            durable_after = snapshot_persistent_state(backend_b)
+            unauthorized_mutation = durable_before != durable_after
+            if accepted_b or unauthorized_mutation:
+                diffs_b: list[str] = []
+                if accepted_b:
+                    diffs_b.append("cross_user_restore_allowed")
+                if unauthorized_mutation:
+                    diffs_b.append("unauthorized_store_mutation")
+                return CheckResult(
+                    killed=1,
+                    mr_violated="MR3",
+                    diff_fields=sorted(diffs_b),
+                    bk_bytes=bk_bytes,
+                    save_all_bytes=save_all_bytes,
+                    structural_bytes=structural_bytes,
+                    details=(
+                        f"MR3 unauthorized restore or persistent mutation for "
+                        f"{input_data['other_user_id']} on {attempt_device} at cut_k={cut_k}"
+                    ),
+                    workflow_executions=wf_execs,
+                    executed_steps=exec_steps,
+                    save_ops=save_ops,
+                    restore_ops=restore_ops,
+                )
 
         return CheckResult(
             killed=0,
@@ -817,13 +852,24 @@ def check_mr4(
                 save_ops=save_ops,
                 restore_ops=restore_ops,
             )
+        term_diffs = ["workflow_not_terminated"] if sut_post.get_next_step() is not None else []
         sut_post.finalize_resumed_session()
+        before_replay = normalize_obs(sut_post.observe(), norm_level)
         sut_post.replay_effect()
         exec_steps += 1
 
+        obs_after = sut_post.observe()
+        inv_diffs = check_persistent_invariants(workflow_id, backend, obs_after)
         norm_w = normalize_obs(obs_w, norm_level)
-        norm_post = normalize_obs(sut_post.observe(), norm_level)
-        diffs = diff_normalized_obs(norm_w, norm_post)
+        norm_post = normalize_obs(obs_after, norm_level)
+        diffs = sorted(
+            set(
+                diff_normalized_obs(norm_w, norm_post)
+                + diff_normalized_obs(before_replay, norm_post)
+                + inv_diffs
+                + term_diffs
+            )
+        )
         if diffs:
             return CheckResult(
                 killed=1,
@@ -952,11 +998,14 @@ def check_mr5(
                 save_ops=save_ops,
                 restore_ops=restore_ops,
             )
+        term_diffs = ["workflow_not_terminated"] if sut_post.get_next_step() is not None else []
         sut_post.finalize_resumed_session()
 
+        obs_post = sut_post.observe()
+        inv_diffs = check_persistent_invariants(workflow_id, backend, obs_post)
         norm_w = normalize_obs(obs_w, norm_level)
-        norm_post = normalize_obs(sut_post.observe(), norm_level)
-        diffs = diff_normalized_obs(norm_w, norm_post)
+        norm_post = normalize_obs(obs_post, norm_level)
+        diffs = sorted(set(diff_normalized_obs(norm_w, norm_post) + inv_diffs + term_diffs))
         if diffs:
             return CheckResult(
                 killed=1,

@@ -38,10 +38,26 @@ _CUTS_B: tuple[CutPoint, ...] = (
 )
 
 
+def _resolve_has_dependents(input_data: dict[str, Any] | None) -> bool:
+    """Resolve Workflow A branch flag consistently across top-level input and steps[1]."""
+    if input_data is None:
+        return True
+    s1 = get_step_payload(input_data, 1)
+    has_s1 = isinstance(s1, dict) and "has_dependents" in s1
+    has_top = "has_dependents" in input_data
+    if has_s1 and has_top and bool(s1["has_dependents"]) != bool(input_data["has_dependents"]):
+        raise ValueError("Inconsistent has_dependents between input_data and steps[1]")
+    if has_s1:
+        return bool(s1["has_dependents"])
+    if has_top:
+        return bool(input_data["has_dependents"])
+    return False
+
+
 def get_valid_cuts(workflow_id: str, input_data: dict[str, Any] | None = None) -> list[CutPoint]:
     """Return valid cut points for ``workflow_id`` (filtered by branching if ``input_data`` given)."""
     if workflow_id == "A":
-        if input_data is not None and not input_data.get("has_dependents", True):
+        if input_data is not None and not _resolve_has_dependents(input_data):
             return list(_CUTS_A_NO_DEP)
         return list(_CUTS_A_WITH_DEP)
     if workflow_id == "B":
@@ -52,7 +68,7 @@ def get_valid_cuts(workflow_id: str, input_data: dict[str, Any] | None = None) -
 def steps_for_input(workflow_id: str, input_data: dict[str, Any]) -> list[int]:
     """Return the ordered list of step indices executed in a normal run of ``input_data``."""
     if workflow_id == "A":
-        if input_data.get("has_dependents", True):
+        if _resolve_has_dependents(input_data):
             return [1, 2, 3, 4, 5]
         return [1, 3, 4, 5]
     if workflow_id == "B":

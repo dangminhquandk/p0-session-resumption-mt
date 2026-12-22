@@ -163,7 +163,7 @@ def test_paper_numbers_match_csv_tables_and_docs() -> None:
     assert "[0.0000,0.0095]" in tex or "[0.0000, 0.0095]" in tex
 
     e4_comp = {(r["oracle"], r["noise_level"], r["norm_profile"]): r for r in _load_csv("e4_component_ablation.csv")}
-    assert "96.75" in tex and f"{float(e4_comp[('MR', 'Z2', 'N3_no_unordered')]['false_alarm_rate']) * 100:.2f}" == "96.75"
+    assert f"{float(e4_comp[('MR', 'Z2', 'N3_no_unordered')]['false_alarm_rate']) * 100:.2f}" in tex
     assert "12.75" in tex and f"{float(e4_comp[('B2', 'Z2', 'N3_no_unordered')]['false_alarm_rate']) * 100:.2f}" == "12.75"
 
     safety_rows = _load_csv("e4_safety_check.csv")

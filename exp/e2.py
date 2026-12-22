@@ -102,7 +102,7 @@ E2_COST_COLUMNS: tuple[str, ...] = (
     "mean_elapsed_ms_per_mutant",
     "mean_rtk_killed",
     "median_rtk_killed",
-    "mean_rtk_censored",
+    "mean_rtk_penalized",
     "mean_wf_execs_per_check",
     "mean_steps_per_check",
     "mean_save_restore_per_check",
@@ -379,7 +379,7 @@ def run_e2(
                 "mean_elapsed_ms_per_mutant": round(total_ms / n_valid, 3),
                 "mean_rtk_killed": mean_rtk,
                 "median_rtk_killed": median_rtk,
-                "mean_rtk_censored": mean_rtk_cens,
+                "mean_rtk_penalized": mean_rtk_cens,
                 "mean_wf_execs_per_check": round(total_wf_execs / denom_checks, 3),
                 "mean_steps_per_check": round(total_steps / denom_checks, 3),
                 "mean_save_restore_per_check": round(total_sr / denom_checks, 3),
@@ -543,14 +543,14 @@ def run_e2(
                 "mcnemar_b": mc_b,
                 "mcnemar_c": mc_c,
                 "wilcoxon_stat": round(w_stat, 4),
-                "p_value": round(mc_p, 8),
+                "p_value": round(mc_p, 8) if (mc_p == 0.0 or mc_p >= 1e-6) else float(f"{mc_p:.6e}"),
                 "a12": round(a12, 4),
                 "threshold_a12": a12_threshold,
                 "meets_a12_threshold": int(a12 >= a12_threshold),
             }
         )
     for entry, p_adj in zip(kr_entries, holm_step_down(kr_pvals)):
-        entry["p_value_holm"] = round(p_adj, 8)
+        entry["p_value_holm"] = round(p_adj, 8) if (p_adj == 0.0 or p_adj >= 1e-6) else float(f"{p_adj:.6e}")
         entry["significant_005"] = int(p_adj < 0.05)
         stats_rows.append(entry)
 
@@ -577,7 +577,7 @@ def run_e2(
         rtk_entries.append(
             {
                 "comparison": f"MR vs {b}",
-                "metric": "runs_to_kill_censored",
+                "metric": "runs_to_kill_penalized",
                 "test_method": "wilcoxon_paired",
                 "n_mutants": n_valid,
                 "mr_mean": round(statistics.mean(mr_eff_vec), 4),
@@ -588,14 +588,14 @@ def run_e2(
                 "mcnemar_b": "",
                 "mcnemar_c": "",
                 "wilcoxon_stat": round(stat, 4),
-                "p_value": round(p_val, 8),
+                "p_value": round(p_val, 8) if (p_val == 0.0 or p_val >= 1e-6) else float(f"{p_val:.6e}"),
                 "a12": round(a12, 4),
                 "threshold_a12": a12_threshold,
                 "meets_a12_threshold": int(a12 >= a12_threshold),
             }
         )
     for entry, p_adj in zip(rtk_entries, holm_step_down(rtk_pvals)):
-        entry["p_value_holm"] = round(p_adj, 8)
+        entry["p_value_holm"] = round(p_adj, 8) if (p_adj == 0.0 or p_adj >= 1e-6) else float(f"{p_adj:.6e}")
         entry["significant_005"] = int(p_adj < 0.05)
         stats_rows.append(entry)
 

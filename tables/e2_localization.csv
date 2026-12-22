@@ -10,9 +10,9 @@ M05_A,M05,A,identity,MR4,5,post-commit,12,2,submission_ids;submitted_count,ident
 M05_B,M05,B,identity,MR4,3,post-commit,9,5,customer_balance;inventory_stock;ledger_count;ledger_entry_ids;order_id,identity_or_op_receipt,1
 M06_A,M06,A,identity,MR3,1,start,5,1,cross_user_restore_allowed,identity_or_op_receipt,1
 M06_B,M06,B,identity,MR3,1,start,4,1,alt_device_restore_rejected,identity_or_op_receipt,1
-M07_A,M07,A,step_offset,MR1,1,start,1,6,current_step;final_record;record_id;submission_ids;submitted_count;unordered_tags,step_progress,1
+M07_A,M07,A,step_offset,MR1,1,start,1,7,current_step;final_record;record_id;submission_ids;submitted_count;unordered_tags;workflow_not_terminated,step_progress,1
 M08_A,M08,A,step_offset,MR1,1,start,1,2,dependents;unordered_tags,step_progress,1
-M09_B,M09,B,step_offset,MR1,2,pre-effect,2,3,confirmed;current_step;unordered_tags,step_progress,1
+M09_B,M09,B,step_offset,MR1,2,pre-effect,2,4,confirmed;current_step;unordered_tags;workflow_not_terminated,step_progress,1
 M10_A,M10,A,step_offset,MR1,4,pre-effect,3,1,declared,step_progress,1
 M11_A,M11,A,multiplicity,MR4,5,post-commit,12,2,submission_ids;submitted_count,effect_multiplicity,1
 M11_B,M11,B,multiplicity,MR4,3,post-commit,9,5,customer_balance;inventory_stock;ledger_count;ledger_entry_ids;order_id,effect_multiplicity,1

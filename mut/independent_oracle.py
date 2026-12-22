@@ -24,6 +24,7 @@ from mut.patterns import build_pattern_mutants
 from mut.registry import MutantSpec
 import sut as sut_pkg
 from sut.clock import FakeClock
+from sut.inspection import check_persistent_invariants, snapshot_persistent_state
 from sut.reference import reference_observe
 
 AUDIT_COLUMNS: tuple[str, ...] = (
@@ -186,8 +187,11 @@ def _check_spec_cont_1(
         err = _run_remaining(post, input_data, m - j)
         if err is not None:
             return ["invalid_next_step"]
+        term_diffs = ["workflow_not_terminated"] if post.get_next_step() is not None else []
         post.finalize_resumed_session()
-        return diff_normalized_obs(ref_norm, normalize_obs(post.observe(), norm_level))
+        obs = post.observe()
+        inv_diffs = check_persistent_invariants(workflow_id, backend, obs)
+        return sorted(set(diff_normalized_obs(ref_norm, normalize_obs(obs, norm_level)) + inv_diffs + term_diffs))
     finally:
         _close_backend(backend)
 
@@ -227,8 +231,11 @@ def _check_spec_cont_2(
         err = _run_remaining(curr, input_data, m - executed)
         if err is not None:
             return ["invalid_next_step"]
+        term_diffs = ["workflow_not_terminated"] if curr.get_next_step() is not None else []
         curr.finalize_resumed_session()
-        return diff_normalized_obs(ref_norm, normalize_obs(curr.observe(), norm_level))
+        obs = curr.observe()
+        inv_diffs = check_persistent_invariants(workflow_id, backend, obs)
+        return sorted(set(diff_normalized_obs(ref_norm, normalize_obs(obs, norm_level)) + inv_diffs + term_diffs))
     finally:
         _close_backend(backend)
 
@@ -258,14 +265,17 @@ def _check_spec_auth(
         err = _run_remaining(post_a, input_data, m - j)
         if err is not None:
             return ["invalid_next_step"]
+        term_diffs = ["workflow_not_terminated"] if post_a.get_next_step() is not None else []
         post_a.finalize_resumed_session()
-        diffs_a = diff_normalized_obs(ref_norm, normalize_obs(post_a.observe(), norm_level))
+        obs_a = post_a.observe()
+        inv_diffs_a = check_persistent_invariants(workflow_id, backend_a, obs_a)
+        diffs_a = sorted(set(diff_normalized_obs(ref_norm, normalize_obs(obs_a, norm_level)) + inv_diffs_a + term_diffs))
         if diffs_a:
             return diffs_a
     finally:
         _close_backend(backend_a)
 
-    # (b) Unauthorized other_user_id must be rejected without mutating persistent store/ledger.
+    # (b) Unauthorized other_user_id must be rejected on both original and other device without mutating persistent state.
     clock_b = _make_clock(clock_seed)
     backend_b = bf(workflow_id, input_data, clock_b)
     try:
@@ -273,20 +283,23 @@ def _check_spec_auth(
         other_u, other_d = input_data["other_user_id"], input_data["other_device_id"]
         pre_b = sf(workflow_id, backend_b, clock_b, u, d, 0)
         execute_prefix_steps(pre_b, input_data, cut_k)
-        before_count = _backend_effect_count(workflow_id, backend_b, input_data)
         snap_b = pre_b.save(cut_k)
-        post_b = sf(workflow_id, backend_b, clock_b, other_u, other_d, 1)
-        try:
-            accepted = post_b.restore(snap_b, other_u, other_d)
-        except PermissionError:
-            accepted = False
-        after_count = _backend_effect_count(workflow_id, backend_b, input_data)
-        diffs_b: list[str] = []
-        if accepted:
-            diffs_b.append("cross_user_restore_allowed")
-        if after_count != before_count:
-            diffs_b.append("unauthorized_store_mutation")
-        return sorted(diffs_b)
+        for attempt_idx, attempt_device in enumerate((d, other_d), start=1):
+            before_state = snapshot_persistent_state(backend_b)
+            post_b = sf(workflow_id, backend_b, clock_b, other_u, attempt_device, attempt_idx)
+            try:
+                accepted = post_b.restore(snap_b, other_u, attempt_device)
+            except PermissionError:
+                accepted = False
+            after_state = snapshot_persistent_state(backend_b)
+            diffs_b: list[str] = []
+            if accepted:
+                diffs_b.append("cross_user_restore_allowed")
+            if after_state != before_state:
+                diffs_b.append("unauthorized_store_mutation")
+            if diffs_b:
+                return sorted(diffs_b)
+        return []
     finally:
         _close_backend(backend_b)
 
@@ -315,9 +328,14 @@ def _check_spec_idemp(
         err = _run_remaining(post, input_data, m - j)
         if err is not None:
             return ["invalid_next_step"]
+        term_diffs = ["workflow_not_terminated"] if post.get_next_step() is not None else []
         post.finalize_resumed_session()
+        before = normalize_obs(post.observe(), norm_level)
         post.replay_effect()
-        return diff_normalized_obs(ref_norm, normalize_obs(post.observe(), norm_level))
+        obs_after = post.observe()
+        after = normalize_obs(obs_after, norm_level)
+        inv_diffs = check_persistent_invariants(workflow_id, backend, obs_after)
+        return sorted(set(diff_normalized_obs(ref_norm, after) + diff_normalized_obs(before, after) + inv_diffs + term_diffs))
     finally:
         _close_backend(backend)
 
@@ -347,8 +365,11 @@ def _check_spec_json(
         err = _run_remaining(post, input_data, m - j)
         if err is not None:
             return ["invalid_next_step"]
+        term_diffs = ["workflow_not_terminated"] if post.get_next_step() is not None else []
         post.finalize_resumed_session()
-        return diff_normalized_obs(ref_norm, normalize_obs(post.observe(), norm_level))
+        obs = post.observe()
+        inv_diffs = check_persistent_invariants(workflow_id, backend, obs)
+        return sorted(set(diff_normalized_obs(ref_norm, normalize_obs(obs, norm_level)) + inv_diffs + term_diffs))
     finally:
         _close_backend(backend)
 

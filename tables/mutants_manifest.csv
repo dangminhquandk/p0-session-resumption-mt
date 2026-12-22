@@ -11,9 +11,9 @@ M05_A,M05,A,identity,MR4,0,50,1,valid,MR4,0,5,submission_ids;submitted_count,Reg
 M05_B,M05,B,identity,MR4,0,50,1,valid,MR4,0,3,customer_balance;inventory_stock;ledger_count;ledger_entry_ids;order_id,Regenerate fresh op_id on Restore in Workflow B.
 M06_A,M06,A,identity,MR3,0,50,1,valid,MR3,0,1,cross_user_restore_allowed,Skip owner/device authorization check on Restore in Workflow A.
 M06_B,M06,B,identity,MR3,0,50,1,valid,MR3,0,1,alt_device_restore_rejected,Enforce strict device lock rejecting valid cross-device restore in Workflow B.
-M07_A,M07,A,step_offset,MR1;MR2,0,50,1,valid,MR1,0,1,current_step;final_record;record_id;submission_ids;submitted_count;unordered_tags,Restore offsets progress backward to step k-1.
+M07_A,M07,A,step_offset,MR1;MR2,0,50,1,valid,MR1,0,1,current_step;final_record;record_id;submission_ids;submitted_count;unordered_tags;workflow_not_terminated,Restore offsets progress backward to step k-1.
 M08_A,M08,A,step_offset,MR1;MR2,0,50,1,valid,MR1,0,3,declared;unordered_tags,Restore offsets progress forward to step k+1.
-M09_B,M09,B,step_offset,MR1;MR2,0,50,1,valid,MR1,0,2,confirmed;current_step;unordered_tags,Restore resets progress back to step 1.
+M09_B,M09,B,step_offset,MR1;MR2,0,50,1,valid,MR1,0,2,confirmed;current_step;unordered_tags;workflow_not_terminated,Restore resets progress back to step 1.
 M10_A,M10,A,step_offset,MR1,0,50,1,valid,MR1,0,4,declared,"Skip post-restore validation check, allowing submission with unvalidated declared=False."
 M11_A,M11,A,multiplicity,MR4,0,50,1,valid,MR4,0,5,submission_ids;submitted_count,Reset effect_committed on Restore and re-submit with retry op_id in Workflow A.
 M11_B,M11,B,multiplicity,MR4,0,50,1,valid,MR4,0,3,customer_balance;inventory_stock;ledger_count;ledger_entry_ids;order_id,Reset effect_committed on Restore and re-charge payment with retry op_id in Workflow B.

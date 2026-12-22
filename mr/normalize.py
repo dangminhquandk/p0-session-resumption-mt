@@ -127,6 +127,17 @@ def classify_spurious_diff_components(diff_fields: Sequence[str]) -> set[str]:
     return triggered
 
 
+def json_values_equal(a: Any, b: Any) -> bool:
+    """Strict JSON equality distinguishing bool from int/float (True != 1, False != 0)."""
+    if isinstance(a, bool) != isinstance(b, bool):
+        return False
+    if isinstance(a, dict) and isinstance(b, dict):
+        return a.keys() == b.keys() and all(json_values_equal(a[k], b[k]) for k in a)
+    if isinstance(a, list) and isinstance(b, list):
+        return len(a) == len(b) and all(json_values_equal(x, y) for x, y in zip(a, b))
+    return a == b
+
+
 def _collect_struct_diffs(
     expected: dict[str, Any],
     actual: dict[str, Any],
@@ -143,7 +154,7 @@ def _collect_struct_diffs(
 
         exp_val = expected[key]
         act_val = actual[key]
-        if exp_val == act_val:
+        if json_values_equal(exp_val, act_val):
             continue
 
         if not prefix and key in _DRILL_KEYS and isinstance(exp_val, dict) and isinstance(act_val, dict):

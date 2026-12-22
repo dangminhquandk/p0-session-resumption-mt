@@ -92,8 +92,8 @@ def reference_workflow_b(input_data: dict[str, Any]) -> dict[str, Any]:
         if str(inv["warehouse_id"]) == warehouse_id:
             iid = str(inv["item_id"])
             inventory_stock[iid] = int(inv.get("stock", 100)) - qty_by_item.get(iid, 0)
-    for it in items:
-        iid = it["item_id"]
+    for it in s2.get("items", []):
+        iid = str(it["item_id"])
         if iid not in inventory_stock:
             base_stock = int(it.get("initial_stock", it.get("stock", 100)))
             inventory_stock[iid] = base_stock - qty_by_item[iid]

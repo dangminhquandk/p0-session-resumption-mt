@@ -154,73 +154,35 @@ def verify_manifest_witnesses(
     norm_level: str = "N3",
 ) -> None:
     """Replay every valid witness and verify removed candidates yield 0 kills across screening inputs."""
-    spec_by_id = {spec.mutant_id: spec for spec in pool}
-    inputs_by_wf = {
-        "A": generate_inputs("A", n_inputs, seed=base_seed + 5100),
-        "B": generate_inputs("B", n_inputs, seed=base_seed + 5200),
+    from mut.independent_oracle import find_independent_witness
+
+    specs = {m.mutant_id: m for m in pool}
+    labels = {
+        "SPEC_CONT_1": "MR1",
+        "SPEC_CONT_2": "MR2",
+        "SPEC_AUTH": "MR3",
+        "SPEC_IDEMP": "MR4",
+        "SPEC_JSON": "MR5",
     }
-    clock_seed_base = base_seed + 6000
-
     for row in manifest_rows:
-        spec = spec_by_id[row.mutant_id]
-        wf_inputs = inputs_by_wf[spec.workflow]
-        if row.valid == 1:
-            bf, sf = spec.make_factories()
-            inp_idx = int(row.witness_input_idx)
-            inp = wf_inputs[inp_idx]
-            seed = clock_seed_base + inp_idx * 17
-            if row.witness_check == "B1":
-                res = check_b1_end_to_end(
-                    workflow_id=spec.workflow,
-                    input_data=inp,
-                    clock_seed=seed,
-                    mutant_backend_factory=bf,
-                    mutant_session_factory=sf,
-                    norm_level=norm_level,
-                )
-            elif row.witness_check in _SINGLE_CUT_CHECKERS:
-                cut_k = int(row.witness_cuts)
-                res = _SINGLE_CUT_CHECKERS[row.witness_check](
-                    workflow_id=spec.workflow,
-                    input_data=inp,
-                    cut_k=cut_k,
-                    norm_level=norm_level,
-                    clock_seed=seed + cut_k,
-                    backend_factory=bf,
-                    session_factory=sf,
-                )
-            elif row.witness_check == "MR2":
-                chain = [int(k) for k in row.witness_cuts.split(",")]
-                res = check_mr2(
-                    workflow_id=spec.workflow,
-                    input_data=inp,
-                    cut_chain=chain,
-                    norm_level=norm_level,
-                    clock_seed=seed + chain[0] * 10 + chain[1],
-                    backend_factory=bf,
-                    session_factory=sf,
-                )
-            else:
-                raise AssertionError(f"Unsupported witness_check={row.witness_check!r} for {row.mutant_id}")
-
-            if res.killed != 1:
-                raise AssertionError(f"Witness replay failed for {row.mutant_id}: {row}")
-            actual_diffs = ";".join(res.diff_fields)
-            if actual_diffs != row.witness_diff_fields:
-                raise AssertionError(
-                    f"Witness diff mismatch for {row.mutant_id}: expected {row.witness_diff_fields!r}, got {actual_diffs!r}"
-                )
+        spec = specs[row.mutant_id]
+        inputs = generate_inputs(
+            spec.workflow,
+            n_inputs,
+            seed=base_seed + (5100 if spec.workflow == "A" else 5200),
+        )
+        bf, sf = spec.make_factories()
+        w = find_independent_witness(spec.workflow, bf, sf, inputs, norm_level, base_seed + 6000)
+        if row.valid:
+            assert w is not None, f"Witness replay failed for {row.mutant_id}: {row}"
+            assert (labels[w[0]], str(w[1]), w[2], ";".join(w[3])) == (
+                row.witness_check,
+                row.witness_input_idx,
+                row.witness_cuts,
+                row.witness_diff_fields,
+            ), f"Witness mismatch for {row.mutant_id}: got {w}, expected {row}"
         else:
-            extra_witness = find_witness_for_mutant(
-                spec,
-                wf_inputs,
-                norm_level=norm_level,
-                clock_seed_base=clock_seed_base,
-            )
-            if extra_witness is not None:
-                raise AssertionError(
-                    f"Equivalent-removed mutant {row.mutant_id} unexpectedly killed by {extra_witness}"
-                )
+            assert w is None, f"Equivalent-removed mutant {row.mutant_id} unexpectedly killed by {w}"
 
 
 def screen_all_mutants(
@@ -230,7 +192,9 @@ def screen_all_mutants(
     norm_level: str = "N3",
     manifest_out: Path | None = None,
 ) -> tuple[list[MutantManifestRow], list[MutantSpec]]:
-    """Screen mutants across ``n_inputs`` random inputs, remove equivalents, and write manifest CSV."""
+    """Use independent specification contracts to screen mutants across ``n_inputs`` random inputs."""
+    from mut.independent_oracle import EQUIVALENCE_JUSTIFICATIONS, find_independent_witness
+
     pool = list(mutants) if mutants is not None else get_all_mutants()
     inputs_by_wf = {
         "A": generate_inputs("A", n_inputs, seed=base_seed + 5100),
@@ -239,17 +203,28 @@ def screen_all_mutants(
 
     manifest_rows: list[MutantManifestRow] = []
     valid_mutants: list[MutantSpec] = []
+    labels = {
+        "SPEC_CONT_1": "MR1",
+        "SPEC_CONT_2": "MR2",
+        "SPEC_AUTH": "MR3",
+        "SPEC_IDEMP": "MR4",
+        "SPEC_JSON": "MR5",
+    }
 
     for spec in pool:
         wf_inputs = inputs_by_wf[spec.workflow]
-        witness = find_witness_for_mutant(
-            spec,
+        bf, sf = spec.make_factories()
+        witness = find_independent_witness(
+            spec.workflow,
+            bf,
+            sf,
             wf_inputs,
             norm_level=norm_level,
             clock_seed_base=base_seed + 6000,
         )
         if witness is not None:
-            w_check, w_idx, w_cuts, w_diffs = witness
+            w_spec, w_idx, w_cuts, w_diffs = witness
+            w_check = labels[w_spec]
             valid_mutants.append(spec)
             manifest_rows.append(
                 MutantManifestRow(
@@ -270,6 +245,8 @@ def screen_all_mutants(
                 )
             )
         else:
+            if spec.mutant_id not in EQUIVALENCE_JUSTIFICATIONS:
+                raise ValueError(f"No independent witness or equivalence justification for {spec.mutant_id}")
             manifest_rows.append(
                 MutantManifestRow(
                     mutant_id=spec.mutant_id,

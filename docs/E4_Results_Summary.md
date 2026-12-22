@@ -2,7 +2,7 @@
 
 * **Cấu hình đóng băng:** [configs/freeze.yaml](../configs/freeze.yaml) (`e4_schedules_per_cell = 200` lịch/workflow = **`400` lịch/ô**, tham chiếu Data Loss Detector `10.4%`)
 * **Tái lập bằng một lệnh:** `make e4` (hoặc toàn bộ `make all`)
-* **Dữ liệu nguồn:** [data/runs.csv](../data/runs.csv) (`9,634` dòng `exp=E4`: `9,600` lượt lưới 24 ô + `34` lượt safety check; tổng cộng `11,070` bản ghi hợp lệ cho cả `E1–E4`), [tables/e4.csv](../tables/e4.csv), [tables/e4_stats.csv](../tables/e4_stats.csv), [tables/e4_safety_check.csv](../tables/e4_safety_check.csv), [tables/e4_component_ablation.csv](../tables/e4_component_ablation.csv), [tables/e4_component_stats.csv](../tables/e4_component_stats.csv)
+* **Dữ liệu nguồn:** [data/runs.csv](../data/runs.csv) (`9,804` dòng `exp=E4`: `9,600` lượt lưới 24 ô + `204` lượt safety check cho `34 × 3` tổ hợp; xem `tables/e4_masking_summary.csv`), [tables/e4.csv](../tables/e4.csv), [tables/e4_stats.csv](../tables/e4_stats.csv), [tables/e4_safety_check.csv](../tables/e4_safety_check.csv), [tables/e4_component_ablation.csv](../tables/e4_component_ablation.csv), [tables/e4_component_stats.csv](../tables/e4_component_stats.csv)
 * **Biểu đồ:** [figs/e4_false_alarms.pdf](../figs/e4_false_alarms.pdf) ([PNG](../figs/e4_false_alarms.png)), [figs/e4_component_ablation.pdf](../figs/e4_component_ablation.pdf) ([PNG](../figs/e4_component_ablation.png))
 
 ---
@@ -53,9 +53,9 @@ Mỗi ô `(Oracle, Noise, Norm)` chạy `200` lịch gián đoạn `S1` trên b�
    * `B2` tại `Z1`: $z = 18.3512$, $p_{\text{Holm}} < 10^{-8}$ (`0.5925 -> 0.0000`); tại `Z2`: $z = 28.2843$, $p_{\text{Holm}} < 10^{-8}$ (`1.0000 -> 0.0000`).
 2. **So sánh với mốc `10.4%` của Data Loss Detector (`N3_vs_DLD_10_4_ref`):**
    * Trên toàn bộ 6 ô `N3` (`{MR, B2} × {Z0, Z1, Z2}`), tỉ lệ báo động giả `0.00%` (`95% Wilson CI [0.0000, 0.0095]`) thấp hơn có ý nghĩa rất cao so với mốc `10.4%` ($z = -6.8139$, $p_{\text{Holm}} < 10^{-8}$).
-3. **Safety Check (`E2` ở `N0` vs `N3` trên `17/34` = `1/2` tập mutant, `tables/e4_safety_check.csv`):**
-   * Cả `N0` và `N3` đều diệt **`17/17` (`100.0%`)** mutant, với **`masked_by_n3 = 0`** (`N3` không che lấp bất kỳ lỗi thật nào).
-   * Đáng chú ý: ở `N0`, cả 17 mutant (bao gồm các lỗi `MR3`/`MR4` như `M04_B, M05_B, M06_B, M11_B, M12_B, P05`) đều bị báo lỗi giả ngay tại `run 1` của `MR1` do nhiễu trường `nonce;session_token;timestamps`; ngược lại **`N3`** lọc sạch nhiễu môi trường để định vị chính xác đúng quan hệ và trường dữ liệu lỗi thật (ví dụ `MR4` với `ledger_count;ledger_entry_ids;order_id`).
+3. **Safety Check (trước cập nhật là 17/34; hiện hành là đầy đủ `34 × 3 = 102` tổ hợp, `tables/e4_safety_check.csv`):**
+   * Cả `N0` và `N3` đều diệt **`102/102` (`100.0%`)** tổ hợp (34 mutant × `{Z0, Z1, Z2}`), với **`masked_by_n3 = 0`** (`N3` không che lấp bất kỳ lỗi thật nào; đối chiếu bằng oracle độc lập ở cùng lịch và seed nhiễu).
+   * Ở `N0`, cả 102 tổ hợp đều bị nhiễu lấp do `nonce;session_token;timestamps`; **`N3`** lọc sạch nhiễu để định vị đúng quan hệ và trường lỗi nghiệp vụ.
 
 ---
 
@@ -67,20 +67,20 @@ Trên lưới `48` ô (`{MR, B2} × {Z0, Z1, Z2} × 8 hồ sơ chuẩn hóa`, `4
   * `-Timestamps` (`N3_no_timestamps`): `100.00%` / `100.00%` (`CI [0.9905, 1.0000]`).
   * `-IDs/Invoices` (`N3_no_ids`): `100.00%` / `100.00%` (`CI [0.9905, 1.0000]`).
   * `-Tokens/Nonces` (`N3_no_tokens`): `100.00%` / `100.00%` (`CI [0.9905, 1.0000]`).
-  * `-Unordered Lists` (`N3_no_unordered`): **`96.75%`** (`387/400`, `CI [0.9452, 0.9809]`) / **`12.75%`** (`51/400`, `CI [0.0983, 0.1638]`) — đều vượt mốc `10.4%` và cao hơn có ý nghĩa thống kê so với `N3` ($z \ge 7.38, p_{\text{Holm}} < 10^{-8}$).
+  * `-Unordered Lists` (`N3_no_unordered`): **`97.50%`** (`390/400`, `CI [0.9546, 0.9864]`) / **`12.75%`** (`51/400`, `CI [0.0983, 0.1638]`) — đều vượt mốc `10.4%` và cao hơn có ý nghĩa thống kê so với `N3` ($p_{\text{Holm}} < 10^{-8}$).
 
 ---
 
 ## 5. Đoạn nháp cho Mục Results (RQ4 — Bài báo CCIS)
 
-> **False Alarms, Flakiness, and Normalization Safety (RQ4).** Across 24 cells (`400` schedules per cell: `200` on Workflow A and `200` on Workflow B) spanning normalization `N0–N3` and deterministic noise `Z0–Z2`, unnormalized or partially normalized checks (`N0–N2`) suffered severe spurious failures—reaching `100.00%` under `MR` due to session-token/nonce regeneration and `59.25%` (`N0`) $\to$ `39.25%` (`N1`) $\to$ `19.25%` (`N2`) under `B2` at moderate noise `Z1` (with `47.75%` environment-resample flakiness at `N0`). Full normalization **`N3`** eliminated false alarms to **`0.00%`** (`0/400`, Wilson 95% CI `[0.0000, 0.0095]`) across all noise levels for both `MR` and `B2` ($z \ge 18.35$, Holm $p < 10^{-8}$ vs. `N0`), significantly below the `10.4%` Data Loss Detector reference ($z = -6.81$, Holm $p < 10^{-8}$), with `0` same-seed replay flips. Component-wise leave-one-out ablation across 48 cells confirmed that every component—timestamps (`100.0%` FA at `Z2`), IDs/invoices (`100.0%`), tokens/nonces (`100.0%`), and unordered-collection canonicalization (`96.75%` on `MR`, `12.75%` on `B2`, Holm $p < 10^{-8}$ vs. `N3`)—is non-redundant. Re-running `E2` on half of the valid mutants (`17/34`) at `N0` vs. `N3` confirmed **`0` masked faults** (`17/17` killed under both, while `N3` eliminated spurious `nonce;session_token;timestamps` triggers so true `MR3`/`MR4` fault signatures surfaced cleanly).
+> **False Alarms, Flakiness, and Normalization Safety (RQ4).** Across 24 cells (`400` schedules per cell: `200` on Workflow A and `200` on Workflow B) spanning normalization `N0–N3` and deterministic noise `Z0–Z2`, unnormalized or partially normalized checks (`N0–N2`) suffered severe spurious failures—reaching `100.00%` under `MR` due to session-token/nonce regeneration and `59.25%` (`N0`) $\to$ `39.25%` (`N1`) $\to$ `19.25%` (`N2`) under `B2` at moderate noise `Z1` (with `47.75%` environment-resample flakiness at `N0`). Full normalization **`N3`** eliminated false alarms to **`0.00%`** (`0/400`, Wilson 95% CI `[0.0000, 0.0095]`) across all noise levels for both `MR` and `B2` (Exact McNemar Holm $p < 10^{-8}$ vs. `N0`), significantly below the `10.4%` Data Loss Detector reference ($z = -6.81$, Holm $p < 10^{-8}$), with `0` same-seed replay flips. Component-wise leave-one-out ablation across 48 cells confirmed that every component—timestamps (`100.0%` FA at `Z2`), IDs/invoices (`100.0%`), tokens/nonces (`100.0%`), and unordered-collection canonicalization (`97.50%` on `MR`, `12.75%` on `B2`, Holm $p < 10^{-8}$ vs. `N3`)—is non-redundant. Evaluating all `34 × 3 = 102` mutant-by-noise combinations confirmed **`102/102` genuine detections and `0/102` masked faults**.
 
 
 ---
 
 ## Cập nhật sau Phản biện 19/12/2026 (Ma trận 102 tổ hợp `34×3` & Exact McNemar ghép cặp)
 
-* **Kiểm định ghép cặp (`tables/e4_stats.csv`, `tables/e4_component_stats.csv`):** Các họ so sánh trên cùng 400 lịch (`N0_vs_N3`, `stepwise_marginal`, `leave_one_out_necessity`) đã chuyển sang **Exact McNemar Test** kèm **Newcombe 95% paired CI** và hiệu chỉnh Holm. Ví dụ tại `Z2`, bỏ bất kỳ quy tắc nào đều làm tăng báo động giả có ý nghĩa thống kê (`MR -Unordered`: $b=387, c=0$, $\Delta=0.9675$, 95% CI `[0.9433, 0.9809]`; `B2 -Unordered`: $b=51, c=0$, $\Delta=0.1275$, 95% CI `[0.0968, 0.1638]`).
+* **Kiểm định ghép cặp (`tables/e4_stats.csv`, `tables/e4_component_stats.csv`):** Các họ so sánh trên cùng 400 lịch (`N0_vs_N3`, `stepwise_marginal`, `leave_one_out_necessity`) đã chuyển sang **Exact McNemar Test** kèm **Newcombe 95% paired CI** và hiệu chỉnh Holm. Ví dụ tại `Z2`, bỏ bất kỳ quy tắc nào đều làm tăng báo động giả có ý nghĩa thống kê (`MR -Unordered`: $b=390, c=0$, $\Delta=0.9750$, 95% CI `[0.9525, 0.9864]`; `B2 -Unordered`: $b=51, c=0$, $\Delta=0.1275$, 95% CI `[0.0968, 0.1638]`).
 * **An toàn chuẩn hóa đủ 102 tổ hợp (`tables/e4_safety_check.csv`, `tables/e4_masking_summary.csv`):** Đánh giá trọn vẹn `34 mutant × {Z0, Z1, Z2} = 102` tổ hợp bằng cách yêu cầu đồng thời (1) `N3` báo lỗi, (2) bản golden trên đúng lịch+seed nhiễu đó đạt 0 vi phạm, và (3) `diff_fields` khớp miền lỗi nghiệp vụ của oracle độc lập:
 
 | Mức nhiễu | Số tổ hợp | Phát hiện thực | Bị che khuất | Fault Masking Rate (95% CI) | `N0` bị nhiễu lấp | Golden MR `N3` FA (95% CI) |
