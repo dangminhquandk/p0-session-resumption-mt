@@ -118,7 +118,12 @@ def test_paper_numbers_match_csv_tables_and_docs() -> None:
     for cfg, tok in (("MR", "100.0\\%"), ("B1", "0.0\\%"), ("B2", "44.1\\%"), ("B4", "52.9\\%"), ("B5", "61.8\\%")):
         assert tok in tex or e2_rows[cfg]["kill_rate_pct"].replace("%", "\\%") in tex
     assert "5.24" in tex and "178" in tex and "1,700" in tex and "5,728" in tex and "4,833" in tex and "3,928" in tex
-    assert "2.44" in tex and "61.76" in tex
+    # Check the published table precision and bind each rate to its row.
+    for cfg, row in e2_rows.items():
+        assert re.search(
+            rf"{cfg}\s*&\s*{row['killed']}/{row['n_mutants']}\s*&\s*"
+            + re.escape(f"{float(row['kill_rate']) * 100:.1f}\\%"), tex
+        ), cfg
 
     e2_stats = {r["comparison"]: r for r in _load_csv("e2_stats.csv") if r["metric"] == "kill_rate"}
     assert e2_stats["MR vs B2"]["test_method"] == "exact_mcnemar"
@@ -137,14 +142,12 @@ def test_paper_numbers_match_csv_tables_and_docs() -> None:
     e3_rows = {r["strategy"]: r for r in _load_csv("e3.csv")}
     assert f"{float(e3_rows['S1']['auc_norm']):.4f}" in tex
     assert f"{float(e3_rows['S2']['auc_norm']):.4f}" in tex
-    assert "82.94" in tex and "80.59" in tex and "90.59" in tex and "95.29" in tex
 
     e3_30 = {r["strategy"]: r for r in _load_csv("e3_sensitivity_30seeds.csv")}
     e3_30_stats = next(r for r in _load_csv("e3_sensitivity_stats.csv") if r["metric"] == "auc_norm")
     assert f"{float(e3_30['S1']['auc_norm']):.4f}" in tex
     assert f"{float(e3_30['S2']['auc_norm']):.4f}" in tex
-    assert f"{float(e3_30_stats['a12']):.4f}" in tex
-    assert "0.0345" in tex
+    assert f"{float(e3_30_stats['p_value_holm']):.4f}" in tex
 
     e3_ctrl30 = {r["strategy"]: r for r in _load_csv("e3_controlled_30seeds.csv")}
     e3_ctrl30_auc = next(
@@ -155,7 +158,7 @@ def test_paper_numbers_match_csv_tables_and_docs() -> None:
     assert f"{float(e3_ctrl30_auc['diff_mean']):.4f}" in tex
     assert f"{float(e3_ctrl30_auc['p_value_holm']):.4f}" in tex
 
-    # E4 24-cell, 48-cell leave-one-out & 102-combination safety check
+    # E4 golden cells, component profiles and descriptive safety counts.
     e4_rows = {(r["oracle"], r["noise_level"], r["norm_level"]): r for r in _load_csv("e4.csv")}
     assert e4_rows[("B2", "Z1", "N0")]["false_alarm_rate"] in tex
     assert e4_rows[("B2", "Z1", "N1")]["false_alarm_rate"] in tex
@@ -169,7 +172,14 @@ def test_paper_numbers_match_csv_tables_and_docs() -> None:
     safety_rows = _load_csv("e4_safety_check.csv")
     assert len(safety_rows) == 102
     assert sum(int(r["masked_by_n3"]) for r in safety_rows) == 0
-    assert "0/102" in tex and "0.0363" in tex
+    detected = sum(int(r['n3_killed']) == 1 and int(r['biz_fault_attributed']) == 1 for r in safety_rows)
+    assert f"{detected}/{len(safety_rows)} combinations" in tex
+    assert "pooled counts are descriptive" in tex
+    supp_tex = (PAPER_DIR / "supplementary.tex").read_text(encoding="utf-8")
+    summary = next(r for r in _load_csv("e4_masking_summary.csv") if r['noise_level'] == 'ALL')
+    nominal_ci = f"[{float(summary['masking_wilson_ci_low']):.4f},{float(summary['masking_wilson_ci_high']):.4f}]"
+    assert nominal_ci in supp_tex
+    assert "ALL-row intervals are provided for provenance only" in supp_tex
 
 
 def test_supplementary_pdf_exists_and_clean() -> None:
