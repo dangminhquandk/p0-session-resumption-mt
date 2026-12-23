@@ -1,3 +1,5 @@
+> Diễn giải hiện hành theo paper ngày 23/12. Các đoạn nháp lịch sử bên dưới về DLD không được dùng để suy luận so sánh. CI gộp 102 tổ hợp chỉ lưu để truy nguyên vì lặp lại 34 mutant.
+
 # Tổng hợp Kết quả Thực nghiệm E4 (RQ4 — Báo động giả, Flakiness & Chuẩn hóa Môi trường)
 
 * **Cấu hình đóng băng:** [configs/freeze.yaml](../configs/freeze.yaml) (`e4_schedules_per_cell = 200` lịch/workflow = **`400` lịch/ô**, tham chiếu Data Loss Detector `10.4%`)
@@ -48,13 +50,10 @@ Mỗi ô `(Oracle, Noise, Norm)` chạy `200` lịch gián đoạn `S1` trên b�
 
 ## 3. Kiểm định Thống kê & Safety Check (`tables/e4_stats.csv`, `tables/e4_safety_check.csv`)
 
-1. **`N0` vs `N3` (`two_proportion_z_test`, Holm-adjusted):**
-   * `MR` tại `Z0, Z1, Z2`: $z = 28.2843$, $p_{\text{Holm}} < 10^{-8}$ (`1.0000 -> 0.0000`).
-   * `B2` tại `Z1`: $z = 18.3512$, $p_{\text{Holm}} < 10^{-8}$ (`0.5925 -> 0.0000`); tại `Z2`: $z = 28.2843$, $p_{\text{Holm}} < 10^{-8}$ (`1.0000 -> 0.0000`).
-2. **So sánh với mốc `10.4%` của Data Loss Detector (`N3_vs_DLD_10_4_ref`):**
-   * Trên toàn bộ 6 ô `N3` (`{MR, B2} × {Z0, Z1, Z2}`), tỉ lệ báo động giả `0.00%` (`95% Wilson CI [0.0000, 0.0095]`) thấp hơn có ý nghĩa rất cao so với mốc `10.4%` ($z = -6.8139$, $p_{\text{Holm}} < 10^{-8}$).
+1. **`N0` vs `N3` dùng Exact McNemar ghép cặp và Holm.** MR có b/c = 400/0 ở Z0–Z2. B2/Z1 có b/c = 237/0. Các so sánh này có p Holm < 2×10⁻⁸.
+2. **Mốc DLD 10,4% chỉ cung cấp bối cảnh.** DLD tổng hợp theo ứng dụng, P0 theo lịch golden nên khác mẫu số. Các phép so sánh tham chiếu trong CSV đóng băng không hỗ trợ kết luận suy luận hơn kém giữa hai nghiên cứu.
 3. **Safety Check (trước cập nhật là 17/34; hiện hành là đầy đủ `34 × 3 = 102` tổ hợp, `tables/e4_safety_check.csv`):**
-   * Cả `N0` và `N3` đều diệt **`102/102` (`100.0%`)** tổ hợp (34 mutant × `{Z0, Z1, Z2}`), với **`masked_by_n3 = 0`** (`N3` không che lấp bất kỳ lỗi thật nào; đối chiếu bằng oracle độc lập ở cùng lịch và seed nhiễu).
+   * Cả `N0` và `N3` đều diệt **`102/102` (`100.0%`)** tổ hợp (34 mutant × `{Z0, Z1, Z2}`), với **`masked_by_n3 = 0`** (`N3` giữ lại phát hiện trên 102 tổ hợp đã thử, dừng ở witness đầu tiên; đối chiếu bằng oracle độc lập ở cùng lịch và seed nhiễu).
    * Ở `N0`, cả 102 tổ hợp đều bị nhiễu lấp do `nonce;session_token;timestamps`; **`N3`** lọc sạch nhiễu để định vị đúng quan hệ và trường lỗi nghiệp vụ.
 
 ---

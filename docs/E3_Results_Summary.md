@@ -70,6 +70,6 @@ Giữ nguyên toàn bộ kết quả E3 gốc (`S1` vs `S2`/B3; trong đó 5 see
 | 30 seeds | `S2_ctrl` | 0.8127 | 0.9480 | 0.9892 | 1.0000 | 1.0000 | 0.9707 | 0.0064 | 6.85 |
 
 * **Kiểm định ghép cặp (`tables/e3_controlled_stats.csv`):**
-  * 5 seeds: $\Delta\mathrm{AUC} = +0.0062$ (95% bootstrap CI `[+0.0012, +0.0124]`), $W=0.0$, $p_{\mathrm{Holm}}=0.0188$, $\hat{A}_{12}=0.5433$; $\Delta\mathrm{RTK} = -1.96$ (`[-3.84, -0.39]`, $p_{\mathrm{Holm}}=0.0350$).
+  * 5 seeds: $\Delta\mathrm{AUC} = +0.0062$ (95% bootstrap CI `[+0.0012, +0.0124]`), $W=0.0$, $p_{\mathrm{Holm}}=0.0187$, $\hat{A}_{12}=0.5433$; $\Delta\mathrm{RTK} = -1.96$ (`[-3.84, -0.39]`, $p_{\mathrm{Holm}}=0.0350$).
   * 30 seeds: $\Delta\mathrm{AUC} = +0.0050$ (95% bootstrap CI `[+0.0014, +0.0091]`), $W=0.0$, $p_{\mathrm{Holm}}=0.0222$, $\hat{A}_{12}=0.5467$ (S1 thắng 20/30, hòa 4, thua 6; độ lệch chuẩn AUC thấp hơn 5.3 lần); $\Delta\mathrm{RTK} = -1.64$ (`[-2.98, -0.54]`, $p_{\mathrm{Holm}}=0.0058$).
 * **Chi phí 30 seeds (`tables/e3_cost_comparison.csv`, sau kiểm toán 22/12/2026):** `S1` thực hiện 5,321 checks (11,962 wf execs, 54,224 steps, 16,506 Save/Restore, 2,554.5 ms) so với `S2_ctrl` 6,992 checks (15,750 wf execs, 69,836 steps, 22,710 Save/Restore, 3,185.2 ms) và `S2/B3` 9,968 checks (20,704 wf execs, 89,431 steps, 42,836 Save/Restore, 4,438.3 ms).

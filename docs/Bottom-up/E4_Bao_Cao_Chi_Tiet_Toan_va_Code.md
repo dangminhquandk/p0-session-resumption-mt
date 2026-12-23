@@ -63,7 +63,7 @@ Tuy nhiên, trong vận hành phần mềm công nghiệp, **độ nhạy bắt 
 
 Trong công trình kiểm thử gián đoạn tiêu biểu trên ứng dụng Android, **Data Loss Detector (DLD)** của Riganelli và cộng sự (*ISSTA 2020*) bơm các sự kiện ngắt trung tính vòng đời Activity (như xoay màn hình) và đối chiếu trực tiếp trạng thái cây giao diện trước–sau gián đoạn. Vì so khớp bề mặt hiển thị mà thiếu tầng chuẩn hóa ngữ nghĩa sâu, DLD ghi nhận tỷ lệ báo cáo sai lệch giả trung bình **`10.4%`** (*mean spurious reports*) do các phần tử UI động, đồng hồ cập nhật và trạng thái hiển thị nhất thời.
 
-Trong cấu hình đóng băng [`../configs/freeze.yaml`](../../configs/freeze.yaml), ngưỡng `dld_false_alarm_reference = 0.104` (**`10.4%`**) được khóa cứng làm **mốc chuẩn thực nghiệm bên ngoài (*external benchmark*)**: một bộ oracle biến hình muốn triển khai thực tế vào CI/CD phải kéo tỷ lệ báo động giả trên bản chuẩn xuống thấp hơn đáng kể có ý nghĩa thống kê so với ngưỡng `10.4%` này, ngay cả dưới nhiễu môi trường khắc nghiệt nhất.
+Trong cấu hình đóng băng, DLD 10,4% được giữ để truy nguyên. DLD tổng hợp theo ứng dụng còn P0 theo lịch golden. Khác mẫu số nên không dùng phép kiểm định tham chiếu trong CSV để kết luận P0 vượt DLD.
 
 ### 1.3. Thế lưỡng nan giữa Lọc Nhiễu Mạnh và Che Lấp Lỗi Thật (Fault Masking)
 
@@ -77,7 +77,7 @@ Nếu chỉ muốn đạt `0%` báo động giả, một cách làm ngây thơ l
 
 Vì thế, **Thực nghiệm E4** trả lời câu hỏi nghiên cứu **RQ4** với 4 nhánh kiểm chứng khép kín:
 
-> **RQ4:** *Dưới các chế độ nhiễu môi trường tất định tăng dần từ `Z0` đến `Z2`, tỷ lệ báo động giả và độ chập chờn (`SameSeed` và `EnvResample`) của bộ quan hệ biến hình `MR` (`MR1–MR5`) và baseline bề mặt kiểu DLD (`B2`) trên bản chuẩn là bao nhiêu? Hệ thống chuẩn hóa phân cấp `N0–N3` có kéo tỷ lệ báo động giả xuống thấp hơn có ý nghĩa thống kê so với ngưỡng tham chiếu **`10.4%`** của DLD không? Cả 4 thành phần lọc trong `N3` có thực sự cần thiết (không dư thừa qua phân tích Leave-One-Out `N3_no_*`) không? Và `N3` có vô tình che lấp bất kỳ lỗi nghiệp vụ thật nào trên tập mutant không?*
+> **RQ4** đánh giá báo động giả trên golden, ảnh hưởng của từng quy tắc chuẩn hóa và khả năng giữ lại phát hiện trên 102 tổ hợp đã thử. Mốc DLD chỉ cung cấp bối cảnh.
 
 > [!NOTE]
 > **Cấu trúc hai pha của E4 cần nắm rõ trước khi đọc code:**
