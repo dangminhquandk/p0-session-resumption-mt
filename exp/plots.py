@@ -127,30 +127,31 @@ def plot_e3_kill_curve(
 
     cp_list = [int(c) for c in checkpoints]
     xs = [0, *cp_list]
+    x_pos = np.arange(len(xs), dtype=float)
 
     fig, ax = plt.subplots(figsize=(8.6, 4.5))
-    styles: dict[str, tuple[str, str, str, str, tuple[int, int]]] = {
-        "S1": ("S1 Stratified", "#1f77b4", "-", "o", (0, 8)),
-        "S2_ctrl": ("S2_ctrl (Controlled Random)", "#2ca02c", "-.", "^", (0, -22)),
-        "S2": ("S2 / B3 Random Cut", "#d62728", "--", "s", (0, -14)),
+    styles: dict[str, tuple[str, str, str, str, dict[int, tuple[int, int]]]] = {
+        "S1": ("S1 Stratified", "#1f77b4", "-", "o", {10: (-18, 12), 25: (0, 12)}),
+        "S2_ctrl": ("S2_ctrl (Controlled Random)", "#2ca02c", "-.", "^", {}),
+        "S2": ("S2 / B3 Random Cut", "#d62728", "--", "s", {10: (14, -18), 25: (10, -18)}),
     }
 
     for row in summary_rows:
         strat = str(row["strategy"])
-        name_prefix, color, linestyle, marker, text_offset = styles.get(
+        name_prefix, color, linestyle, marker, offsets = styles.get(
             strat,
-            (strat, "#333333", "-", "^", (0, 8)),
+            (strat, "#333333", "-", "^", {}),
         )
         ys = [0.0, *[float(row[f"kr_{c}"]) for c in cp_list]]
         curves = [[0.0, *c] for c in seed_curves.get(strat, [])]
         if curves:
             mins = [min(c[i] for c in curves) for i in range(len(xs))]
             maxs = [max(c[i] for c in curves) for i in range(len(xs))]
-            ax.fill_between(xs, mins, maxs, color=color, alpha=0.16)
+            ax.fill_between(x_pos, mins, maxs, color=color, alpha=0.14)
 
         label = f"{name_prefix} (AUC = {float(row['auc_norm']):.4f})"
         ax.plot(
-            xs,
+            x_pos,
             ys,
             color=color,
             linestyle=linestyle,
@@ -158,26 +159,35 @@ def plot_e3_kill_curve(
             linewidth=2.0,
             markersize=6.0,
             label=label,
+            zorder=4,
         )
 
         for idx, c in enumerate(cp_list, start=1):
-            if c in (10, 25) and strat in ("S1", "S2"):
+            if c in offsets:
                 ax.annotate(
                     f"{ys[idx]:.1%}",
-                    (xs[idx], ys[idx]),
+                    (x_pos[idx], ys[idx]),
                     textcoords="offset points",
-                    xytext=text_offset,
+                    xytext=offsets[c],
                     ha="center",
-                    fontsize=7.6,
+                    va="center",
+                    fontsize=8.2,
                     color=color,
                     fontweight="bold",
+                    bbox={
+                        "boxstyle": "round,pad=0.18",
+                        "facecolor": "white",
+                        "edgecolor": "none",
+                        "alpha": 0.9,
+                    },
+                    zorder=6,
                 )
 
-    ax.set_xlim(0, max(xs) + 8)
-    ax.set_ylim(0.0, 1.08)
-    ax.set_xticks(xs)
-    ax.set_xticklabels([str(x) for x in xs], fontsize=9.0)
-    ax.set_xlabel("Execution Budget (runs per mutant)", fontsize=10)
+    ax.set_xlim(-0.22, len(xs) - 0.78)
+    ax.set_ylim(0.0, 1.12)
+    ax.set_xticks(x_pos)
+    ax.set_xticklabels([str(x) for x in xs], fontsize=9.2)
+    ax.set_xlabel("Execution Budget (runs per mutant; checkpoint spacing)", fontsize=10)
     ax.set_ylabel("Mean Mutation Kill Rate (5 seeds)", fontsize=10)
     title_txt = (
         "E3 (RQ3): Kill Rate vs. Budget — S1 vs. S2_ctrl & S2 (B3)"

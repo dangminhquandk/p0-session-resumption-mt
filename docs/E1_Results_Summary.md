@@ -75,7 +75,7 @@ Mọi tỉ lệ đều tính bằng **trung bình của tỉ số từng điểm
 
 * **Nguồn log chi tiết:** [tables/e1_stress_120.csv](../tables/e1_stress_120.csv) (`120` vòng xoay seed `20262204..20380847`, chạy dưới `python -X dev`).
 * **Tổng số phép kiểm tra:** **`106,165` checks** (gồm `MR1–MR4`, `MR5` trên các tập con bật $\ge 2$ thành phần biên, lũy đẳng 2× và 3×, toàn bộ $2^4 - 1 = 15$ tập con thiếu của $B_k$, trường hợp biên đối nghịch Unicode/IEEE-754/trùng SKU, bảo toàn số dư & tồn kho SQLite, tính đơn điệu chuẩn hóa `N0..N3` và kiểm tra lặp lại).
-* **Kết quả:** **`0` lỗi (bugs)**, **`0` cảnh báo tài nguyên (warnings)**, **`0` flakiness** (`120/120` vòng đạt tuyệt đối).
+* **Kết quả:** **`0` sai lệch ngoài kỳ vọng (`bugs_found=0`)**, **`0` cảnh báo tài nguyên**, **`0` flakiness** (`120/120` vòng đạt): cấu hình đầy đủ $B_{\mathrm{full}}$ có `0` vi phạm; các cấu hình ablation đơn (`-I, -D, -P, -R`) khớp mẫu lỗi Bảng 2 và cả `15/15` tập con thực sự (gồm tập rỗng) đều bị ít nhất một MR bắt lỗi (`0` tập con lọt lưới); bất biến SQLite, tính đơn điệu chuẩn hóa và kiểm tra lặp lại đều đúng kỳ vọng.
 
 | Chỉ số kích thước (`B_full` / `save-all` qua 120 seed) | Min | Mean | Max | Std |
 | :--- | :---: | :---: | :---: | :---: |
