@@ -42,7 +42,8 @@ def wilcoxon_paired(
     if alternative not in ("two-sided", "greater", "less"):
         raise ValueError(f"Unsupported alternative: {alternative!r}")
 
-    diffs = [float(xi) - float(yi) for xi, yi in zip(x, y)]
+    # Suppress floating-point noise before ranking mathematically tied differences.
+    diffs = [round(float(xi) - float(yi), 12) for xi, yi in zip(x, y)]
     if all(d == 0.0 for d in diffs):
         return (0.0, 1.0)
 
