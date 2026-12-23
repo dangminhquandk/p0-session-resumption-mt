@@ -15,7 +15,7 @@ Bản thảo bài báo chính nằm tại **[paper/paper.pdf](paper/paper.pdf)**
 3. **[Tổng hợp Kết quả E1 (`E1_Results_Summary.md`)](docs/E1_Results_Summary.md)**: Số liệu `tables/e1*.csv`, kiểm chứng stress 120 vòng (`tables/e1_stress_120.csv`), 4 phản ví dụ tối thiểu và đoạn nháp *Approach & Results (RQ1)*.
 4. **[Tổng hợp Kết quả E2 (`E2_Results_Summary.md`)](docs/E2_Results_Summary.md)** & **[Giải thích Chi tiết E2 (`E2_Giai_Thich_Chi_Tiet.md`)](docs/E2_Giai_Thich_Chi_Tiet.md)**: Kết quả 34 mutant hợp lệ (`MR` vs `B1`, `B2`, `B4`, `B5`), chi phí 6 chỉ tiêu, ablation `MR2–MR5` và kiểm định Exact McNemar/Wilcoxon/A12/Holm.
 5. **[Tổng hợp Kết quả E3 (`E3_Results_Summary.md`)](docs/E3_Results_Summary.md)** & **[Giải thích Chi tiết E3 (`E3_Giai_Thich_Chi_Tiet.md`)](docs/E3_Giai_Thich_Chi_Tiet.md)**: So sánh chiến lược `S1` (phân lớp) vs `S2` (ngẫu nhiên) và đối chứng ghép cặp 1-1 `S1` vs `S2_ctrl` trên 5 & 30 seeds.
-6. **[Tổng hợp Kết quả E4 (`E4_Results_Summary.md`)](docs/E4_Results_Summary.md)** & **[Giải thích Chi tiết E4 (`E4_Giai_Thich_Chi_Tiet.md`)](docs/E4_Giai_Thich_Chi_Tiet.md)**: Ma trận 24 ô chuẩn hóa `N0–N3 × Z0–Z2`, 24 ô leave-one-out ablation (48 ô ablation tổng cộng) và kiểm tra an toàn `102` tổ hợp (`34 × 3`).
+6. **[Tổng hợp Kết quả E4 (`E4_Results_Summary.md`)](docs/E4_Results_Summary.md)** & **[Giải thích Chi tiết E4 (`E4_Giai_Thich_Chi_Tiet.md`)](docs/E4_Giai_Thich_Chi_Tiet.md)**: Ma trận 24 ô chuẩn hóa `N0–N3 × Z0–Z2`, 48 ô ablation (24 tích lũy + 24 leave-one-out) và kiểm tra an toàn `102` tổ hợp (`34 × 3`).
 7. **[Kiểm toán bổ sung (`Audit_New_Findings_2026-12-22.md`)](docs/Audit_New_Findings_2026-12-22.md)**: Danh sách phát hiện P1/P2 vòng 2 và kết quả khắc phục.
 
 ---
@@ -71,5 +71,5 @@ make e4             # Chạy kịch bản E4 (24 ô + 48 ablation + 102 tổ h�
 make all            # Chạy tuần tự toàn bộ E1 -> E4 với configs/freeze.yaml
 make paper          # Biên dịch LaTeX + BibTeX cho paper/paper.tex và kiểm tra đúng 8 trang CCIS
 make supplementary  # Biên dịch paper/supplementary.tex -> paper/supplementary.pdf
-make package        # Đồng bộ PDF rời và đóng gói ZIP sạch (loại trừ .venv/.git/__pycache__/docs nội bộ)
+make package        # Đồng bộ PDF rời và đóng gói ZIP sạch không chứa .venv/.git/__pycache__
 ```

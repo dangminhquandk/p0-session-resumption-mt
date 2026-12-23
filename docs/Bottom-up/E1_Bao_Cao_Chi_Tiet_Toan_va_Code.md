@@ -1,5 +1,15 @@
 # Báo cáo Kỹ thuật Chi tiết Thực nghiệm E1 (RQ1): Từ Bài toán Thực tế, Mô hình Toán đến Giải phẫu 100% Mã nguồn
 
+## Đồng bộ theo code `426dbca`
+
+Workflow A đi qua thông tin cá nhân, người phụ thuộc có điều kiện, tệp, khai báo rồi nộp. Workflow B đi qua khách/kho, dòng hàng, commit và xác nhận. `op_id` đã có từ bản E1 ngày 08/12/2026. Backend dùng cùng mã để trả giao dịch cũ khi retry. Khối R giữ mã này qua Save/Restore. Mã mặc định sinh từ `session_seq`, trong phạm vi mô hình một phiên.
+
+Trước chuẩn hóa, [`sut/inspection.py`](../../sut/inspection.py) chụp trạng thái bền vững và kiểm tra hai chiều order–ledger, chủ thể, số tiền, trạng thái xác nhận và tham chiếu ID. ID sai kiểu và danh sách ID null được trả thành diff. [`mr/normalize.py`](../../mr/normalize.py) giữ ID sai kiểu để comparator JSON phân biệt boolean với số. N3 vẫn gán nhãn ID trong từng quan sát sau lớp kiểm tra này.
+
+MR3 thử user khác trên ba thiết bị original/alt/other và so backend trước/sau. MR4 và hợp đồng IDEMP gọi hai `replay_effect()` liên tiếp rồi so trạng thái trước/sau với tham chiếu. Các checker kiểm tra kết thúc workflow. [`mut/independent_oracle.py`](../../mut/independent_oracle.py) duyệt cả chuỗi hai và ba cut phân biệt. Oracle dùng đặc tả riêng và cùng một số helper chuẩn hóa/kiểm tra bền vững với MR.
+
+Các số liệu trong bảng được đối chiếu với CSV hiện hành. Các đoạn mã có liên kết khoảng dòng được cập nhật theo nguồn hiện tại.
+
 > E1 kiểm tra trạng thái biên I/D/P/R, so kết quả gián đoạn với liên tục dưới N3, đối chiếu lũy đẳng bằng ba snapshot và đo kích thước trạng thái. MR3 kiểm tra cả backend khi từ chối user khác, MR4 so trước/sau retry. E1 vẫn có 814 dòng và stress 120 vòng vẫn có 106.165 phép kiểm tra, không vi phạm trên bản đúng.
 
 ---
@@ -305,34 +315,34 @@ Liên kết nguồn: [`../sut/clock.py`](../../sut/clock.py)
 
 ```python
    1: """Deterministic fake clock so workflow tests never read system wall-clock time."""
-   2: 
+   2:
    3: from __future__ import annotations
-   4: 
+   4:
    5: from datetime import datetime, timedelta, timezone
-   6: 
-   7: 
+   6:
+   7:
    8: class FakeClock:
    9:     """Controllable monotonic/skewable UTC clock for reproducible runs."""
-  10: 
+  10:
   11:     def __init__(self, initial_iso: str = "2026-12-07T00:00:00Z") -> None:
   12:         normalized = initial_iso.replace("Z", "+00:00")
   13:         self._now = datetime.fromisoformat(normalized).astimezone(timezone.utc)
-  14: 
+  14:
   15:     def now(self) -> datetime:
   16:         """Return current deterministic UTC timestamp."""
   17:         return self._now
-  18: 
+  18:
   19:     def now_iso(self) -> str:
   20:         """Return current deterministic timestamp in ISO-8601 UTC format."""
   21:         return self._now.isoformat().replace("+00:00", "Z")
-  22: 
+  22:
   23:     def advance(self, seconds: float) -> datetime:
   24:         """Advance clock forward by ``seconds``."""
   25:         if seconds < 0:
   26:             raise ValueError("FakeClock.advance requires non-negative seconds")
   27:         self._now += timedelta(seconds=seconds)
   28:         return self._now
-  29: 
+  29:
   30:     def apply_skew(self, seconds: float) -> datetime:
   31:         """Shift clock by positive or negative ``seconds``."""
   32:         self._now += timedelta(seconds=seconds)
@@ -358,15 +368,15 @@ Liên kết nguồn: [`../sut/base.py`](../../sut/base.py)
 
 ```python
    1: """Shared base contract and boundary-state configuration for Workflow SUTs."""
-   2: 
+   2:
    3: from __future__ import annotations
-   4: 
+   4:
    5: from abc import ABC, abstractmethod
    6: import json
    7: from typing import Any
-   8: 
+   8:
    9: BoundaryFlags = tuple[bool, bool, bool, bool]  # (use_I, use_D, use_P, use_R)
-  10: 
+  10:
   11: CONFIG_TO_FLAGS: dict[str, BoundaryFlags] = {
   12:     "full": (True, True, True, True),
   13:     "-I": (False, True, True, True),
@@ -374,7 +384,7 @@ Liên kết nguồn: [`../sut/base.py`](../../sut/base.py)
   15:     "-P": (True, True, False, True),
   16:     "-R": (True, True, True, False),
   17: }
-  18: 
+  18:
   19: FAULT_CLASS_BY_CONFIG: dict[str, str] = {
   20:     "full": "none",
   21:     "-I": "identity_loss",
@@ -382,58 +392,58 @@ Liên kết nguồn: [`../sut/base.py`](../../sut/base.py)
   23:     "-P": "step_error",
   24:     "-R": "duplicate_effect",
   25: }
-  26: 
-  27: 
+  26:
+  27:
   28: class WorkflowSUT(ABC):
   29:     """Abstract base class for multi-step stateful workflow SUTs (A and B)."""
-  30: 
+  30:
   31:     workflow_id: str
-  32: 
+  32:
   33:     @abstractmethod
   34:     def run_step(self, step_idx: int, payload: dict[str, Any], op_id: str | None = None) -> dict[str, Any]:
   35:         """Execute a single workflow step deterministically using FakeClock."""
-  36: 
+  36:
   37:     @abstractmethod
   38:     def get_next_step(self) -> int | None:
   39:         """Return the next step index to execute based on session progress, or None if finished."""
-  40: 
+  40:
   41:     @abstractmethod
   42:     def finalize_resumed_session(self) -> None:
   43:         """Handle post-restore completion or pending effect flush when remaining steps == 0."""
-  44: 
+  44:
   45:     @abstractmethod
   46:     def replay_effect(self, op_id: str | None = None) -> dict[str, Any]:
   47:         """Replay an effect-bearing request (e.g. post-commit retry) with given or current op_id."""
-  48: 
+  48:
   49:     @abstractmethod
   50:     def save(self, cut_k: int, flags: BoundaryFlags = (True, True, True, True)) -> dict[str, Any]:
   51:         """Serialize boundary state B_k at cut_k according to (use_I, use_D, use_P, use_R)."""
-  52: 
+  52:
   53:     @abstractmethod
   54:     def save_all(self) -> dict[str, Any]:
   55:         """Serialize full live session state (B_k + event log + UI buffers + live context)."""
-  56: 
+  56:
   57:     @abstractmethod
   58:     def save_all_structural(self) -> dict[str, Any]:
   59:         """Serialize live structural session state without transient attachment/catalog buffers."""
-  60: 
+  60:
   61:     @abstractmethod
   62:     def restore(self, snapshot: dict[str, Any], user_id: str, device_id: str) -> bool:
   63:         """Restore boundary state onto a fresh session instance; return False if identity is rejected."""
-  64: 
+  64:
   65:     @abstractmethod
   66:     def observe(self) -> dict[str, Any]:
   67:         """Return raw observation dictionary before environment normalization."""
-  68: 
+  68:
   69:     @abstractmethod
   70:     def observe_surface_ui(self) -> dict[str, Any]:
   71:         """Return client-side surface UI state (current visible fields and step index) for B2 baseline."""
-  72: 
+  72:
   73:     @staticmethod
   74:     def serialized_size_bytes(obj: dict[str, Any]) -> int:
   75:         """Compute canonical compact UTF-8 JSON byte length."""
   76:         return len(json.dumps(obj, sort_keys=True, separators=(",", ":")).encode("utf-8"))
-  77: 
+  77:
   78:     @staticmethod
   79:     def json_roundtrip(obj: dict[str, Any]) -> dict[str, Any]:
   80:         """Enforce strict JSON boundary isolation with zero shared mutable references."""
@@ -472,23 +482,23 @@ Liên kết nguồn: [`../sut/workflow_a.py`](../../sut/workflow_a.py)
 
 ```python
    1: """Workflow A: 5-step application form SUT with in-memory SubmissionStore."""
-   2: 
+   2:
    3: from __future__ import annotations
-   4: 
+   4:
    5: import hashlib
    6: from typing import Any
-   7: 
+   7:
    8: from sut.base import BoundaryFlags, WorkflowSUT
    9: from sut.clock import FakeClock
-  10: 
-  11: 
+  10:
+  11:
   12: class SubmissionStore:
   13:     """In-memory external submission store with optional op_id deduplication."""
-  14: 
+  14:
   15:     def __init__(self) -> None:
   16:         self._records: list[dict[str, Any]] = []
   17:         self._seq: int = 0
-  18: 
+  18:
   19:     def submit(
   20:         self,
   21:         op_id: str,
@@ -509,7 +519,7 @@ Liên kết nguồn: [`../sut/workflow_a.py`](../../sut/workflow_a.py)
   36:             existing = self.find_by_op_id(op_id)
   37:             if existing is not None:
   38:                 return dict(existing)
-  39: 
+  39:
   40:         self._seq += 1
   41:         record: dict[str, Any] = {
   42:             "record_id": f"rec_{self._seq:04d}",
@@ -527,11 +537,11 @@ Liên kết nguồn: [`../sut/workflow_a.py`](../../sut/workflow_a.py)
   54:         }
   55:         self._records.append(record)
   56:         return dict(record)
-  57: 
+  57:
   58:     def count(self) -> int:
   59:         """Return total number of stored submission records."""
   60:         return len(self._records)
-  61: 
+  61:
   62:     def records(self) -> list[dict[str, Any]]:
   63:         """Return shallow-cloned list of stored submission records."""
   64:         return [
@@ -541,7 +551,7 @@ Liên kết nguồn: [`../sut/workflow_a.py`](../../sut/workflow_a.py)
   68:             }
   69:             for r in self._records
   70:         ]
-  71: 
+  71:
   72:     def latest(self) -> dict[str, Any] | None:
   73:         """Return the most recently committed record, or None if empty."""
   74:         if not self._records:
@@ -551,7 +561,7 @@ Liên kết nguồn: [`../sut/workflow_a.py`](../../sut/workflow_a.py)
   78:             **r,
   79:             "dependents": [dict(d) if isinstance(d, dict) else d for d in r["dependents"]],
   80:         }
-  81: 
+  81:
   82:     def find_by_op_id(self, op_id: str) -> dict[str, Any] | None:
   83:         """Return the first record matching ``op_id``, or None."""
   84:         for r in self._records:
@@ -581,13 +591,13 @@ Liên kết nguồn: [`../sut/workflow_a.py`](../../sut/workflow_a.py)
 
 
 ```python
-  91: 
-  92: 
+  91:
+  92:
   93: class WorkflowA(WorkflowSUT):
   94:     """5-step application workflow (personal info -> [dependents] -> attachment -> declare -> submit)."""
-  95: 
+  95:
   96:     workflow_id = "A"
-  97: 
+  97:
   98:     _STEP_ACTIONS = {
   99:         1: "personal_info",
  100:         2: "household_dependents",
@@ -595,7 +605,7 @@ Liên kết nguồn: [`../sut/workflow_a.py`](../../sut/workflow_a.py)
  102:         4: "declaration",
  103:         5: "submit",
  104:     }
- 105: 
+ 105:
  106:     def __init__(
  107:         self,
  108:         store: SubmissionStore,
@@ -609,15 +619,15 @@ Liên kết nguồn: [`../sut/workflow_a.py`](../../sut/workflow_a.py)
  116:         self.user_id = user_id
  117:         self.device_id = device_id
  118:         self.session_seq = session_seq
- 119: 
+ 119:
  120:         self.session_id = f"sess_A_{user_id}_{session_seq:04d}"
  121:         self.op_id = f"op_A_{session_seq:04d}"
  122:         self.effect_committed = False
- 123: 
+ 123:
  124:         self.current_step = 0
  125:         self.completed_steps: list[int] = []
  126:         self.has_dependents = False
- 127: 
+ 127:
  128:         # Workflow data fields (D)
  129:         self.full_name = ""
  130:         self.email = ""
@@ -626,7 +636,7 @@ Liên kết nguồn: [`../sut/workflow_a.py`](../../sut/workflow_a.py)
  133:         self.attachment_name = ""
  134:         self.file_hash = ""
  135:         self.declared = False
- 136: 
+ 136:
  137:         # Live-only session overhead
  138:         self._refresh_seq = 0
  139:         self.session_token = ""
@@ -636,7 +646,7 @@ Liên kết nguồn: [`../sut/workflow_a.py`](../../sut/workflow_a.py)
  143:         self._validation_cache: dict[str, Any] = {}
  144:         self._draft_history: list[dict[str, Any]] = []
  145:         self._raw_attachment_buffer: str | None = None
- 146: 
+ 146:
  147:     def _refresh_volatile_tokens(self) -> None:
  148:         """Deterministically derive volatile session_token and nonce without global RNG or wall clock."""
  149:         self._refresh_seq += 1
@@ -646,7 +656,7 @@ Liên kết nguồn: [`../sut/workflow_a.py`](../../sut/workflow_a.py)
  153:         )
  154:         self.session_token = hashlib.sha256(f"tok:{seed_material}".encode("utf-8")).hexdigest()[:24]
  155:         self.nonce = hashlib.sha256(f"nonce:{seed_material}".encode("utf-8")).hexdigest()[:16]
- 156: 
+ 156:
  157:     def _reset_data_fields(self) -> None:
  158:         self.full_name = ""
  159:         self.email = ""
@@ -656,7 +666,7 @@ Liên kết nguồn: [`../sut/workflow_a.py`](../../sut/workflow_a.py)
  163:         self.file_hash = ""
  164:         self.declared = False
  165:         self._raw_attachment_buffer = None
- 166: 
+ 166:
  167:     def _commit_submission(self, effective_op_id: str) -> dict[str, Any]:
  168:         record = self.store.submit(
  169:             op_id=effective_op_id,
@@ -674,18 +684,18 @@ Liên kết nguồn: [`../sut/workflow_a.py`](../../sut/workflow_a.py)
  181:         )
  182:         self.effect_committed = True
  183:         return record
- 184: 
+ 184:
  185:     def run_step(self, step_idx: int, payload: dict[str, Any], op_id: str | None = None) -> dict[str, Any]:
  186:         if step_idx not in self._STEP_ACTIONS:
  187:             raise ValueError(f"Invalid WorkflowA step index: {step_idx}")
- 188: 
+ 188:
  189:         self.clock.advance(1.0)
  190:         ts = self.clock.now_iso()
  191:         if op_id is not None:
  192:             self.op_id = op_id
- 193: 
+ 193:
  194:         result: dict[str, Any] = {"step": step_idx, "timestamp": ts}
- 195: 
+ 195:
  196:         if step_idx == 1:
  197:             self.full_name = str(payload.get("full_name", ""))
  198:             self.email = str(payload.get("email", ""))
@@ -715,11 +725,11 @@ Liên kết nguồn: [`../sut/workflow_a.py`](../../sut/workflow_a.py)
  222:             record = self._commit_submission(effective_op_id)
  223:             result["record_id"] = record["record_id"]
  224:             result["op_id"] = effective_op_id
- 225: 
+ 225:
  226:         self.current_step = step_idx
  227:         if step_idx not in self.completed_steps:
  228:             self.completed_steps.append(step_idx)
- 229: 
+ 229:
  230:         self._event_log.append(
  231:             {
  232:                 "step": step_idx,
@@ -740,7 +750,7 @@ Liên kết nguồn: [`../sut/workflow_a.py`](../../sut/workflow_a.py)
  247:             }
  248:         )
  249:         return result
- 250: 
+ 250:
  251:     def get_next_step(self) -> int | None:
  252:         if self.current_step == 0:
  253:             return 1
@@ -753,11 +763,11 @@ Liên kết nguồn: [`../sut/workflow_a.py`](../../sut/workflow_a.py)
  260:         if self.current_step == 4:
  261:             return 5
  262:         return None
- 263: 
+ 263:
  264:     def finalize_resumed_session(self) -> None:
  265:         """No-op after resumption; missing (R) faults surface on effect replay."""
  266:         return None
- 267: 
+ 267:
  268:     def replay_effect(self, op_id: str | None = None) -> dict[str, Any]:
  269:         effective_op_id = op_id if op_id is not None else self.op_id
  270:         return self._commit_submission(effective_op_id)
@@ -792,7 +802,7 @@ Liên kết nguồn: [`../sut/workflow_a.py`](../../sut/workflow_a.py)
 
 
 ```python
- 271: 
+ 271:
  272:     def _build_boundary_dict(self, flags: BoundaryFlags) -> dict[str, Any]:
  273:         use_i, use_d, use_p, use_r = flags
  274:         snapshot: dict[str, Any] = {}
@@ -824,11 +834,11 @@ Liên kết nguồn: [`../sut/workflow_a.py`](../../sut/workflow_a.py)
  300:                 "effect_committed": self.effect_committed,
  301:             }
  302:         return snapshot
- 303: 
+ 303:
  304:     def save(self, cut_k: int, flags: BoundaryFlags = (True, True, True, True)) -> dict[str, Any]:
  305:         del cut_k
  306:         return self.json_roundtrip(self._build_boundary_dict(flags))
- 307: 
+ 307:
  308:     def save_all_structural(self) -> dict[str, Any]:
  309:         ui_buffers: dict[str, Any] = {
  310:             "validation_cache": dict(self._validation_cache),
@@ -840,13 +850,13 @@ Liên kết nguồn: [`../sut/workflow_a.py`](../../sut/workflow_a.py)
  316:         payload["event_log"] = list(self._event_log)
  317:         payload["ui_buffers"] = ui_buffers
  318:         return self.json_roundtrip(payload)
- 319: 
+ 319:
  320:     def save_all(self) -> dict[str, Any]:
  321:         payload = self.save_all_structural()
  322:         if 3 in self.completed_steps and self._raw_attachment_buffer is not None:
  323:             payload["ui_buffers"]["raw_attachment_buffer"] = self._raw_attachment_buffer
  324:         return self.json_roundtrip(payload)
- 325: 
+ 325:
  326:     def restore(self, snapshot: dict[str, Any], user_id: str, device_id: str) -> bool:
  327:         if "I" in snapshot:
  328:             identity = snapshot["I"]
@@ -859,7 +869,7 @@ Liên kết nguồn: [`../sut/workflow_a.py`](../../sut/workflow_a.py)
  335:             # Missing (I): caller identity is accepted blindly without ownership verification.
  336:             self.user_id = user_id
  337:             self.device_id = device_id
- 338: 
+ 338:
  339:         if "D" in snapshot:
  340:             data = snapshot["D"]
  341:             self.full_name = str(data.get("full_name", ""))
@@ -872,7 +882,7 @@ Liên kết nguồn: [`../sut/workflow_a.py`](../../sut/workflow_a.py)
  348:             self.declared = bool(data.get("declared", False))
  349:         else:
  350:             self._reset_data_fields()
- 351: 
+ 351:
  352:         if "P" in snapshot:
  353:             progress = snapshot["P"]
  354:             self.current_step = int(progress.get("current_step", 0))
@@ -882,18 +892,18 @@ Liên kết nguồn: [`../sut/workflow_a.py`](../../sut/workflow_a.py)
  358:             self.current_step = 0
  359:             self.completed_steps = []
  360:             self.has_dependents = False
- 361: 
+ 361:
  362:         if "R" in snapshot:
  363:             receipt = snapshot["R"]
  364:             self.op_id = str(receipt["op_id"])
  365:             self.effect_committed = bool(receipt.get("effect_committed", False))
  366:         else:
  367:             self.effect_committed = False
- 368: 
+ 368:
  369:         self.clock.advance(60.0)
  370:         self._refresh_volatile_tokens()
  371:         return True
- 372: 
+ 372:
  373:     def observe(self) -> dict[str, Any]:
  374:         latest = self.store.latest()
  375:         records = self.store.records()
@@ -924,7 +934,7 @@ Liên kết nguồn: [`../sut/workflow_a.py`](../../sut/workflow_a.py)
  400:             "unordered_tags": [f"step_{s}" for s in self.completed_steps],
  401:         }
  402:         return self.json_roundtrip(obs)
- 403: 
+ 403:
  404:     def observe_surface_ui(self) -> dict[str, Any]:
  405:         return self.json_roundtrip(
  406:             {
@@ -970,24 +980,24 @@ Liên kết nguồn: [`../sut/sqlite_ledger.py`](../../sut/sqlite_ledger.py)
 
 ```python
    1: """In-memory SQLite transactional ledger for Workflow B (TPC-C style order entry)."""
-   2: 
+   2:
    3: from __future__ import annotations
-   4: 
+   4:
    5: import json
    6: import sqlite3
    7: from typing import Any
-   8: 
-   9: 
+   8:
+   9:
   10: class SQLiteLedger:
   11:     """In-memory SQLite ledger backing customers, inventory, orders, and ledger_entries."""
-  12: 
+  12:
   13:     def __init__(self) -> None:
   14:         self._conn = sqlite3.connect(":memory:")
   15:         self._conn.row_factory = sqlite3.Row
   16:         self._order_seq = 0
   17:         self._entry_seq = 0
   18:         self._init_schema()
-  19: 
+  19:
   20:     def _init_schema(self) -> None:
   21:         with self._conn:
   22:             self._conn.executescript(
@@ -998,7 +1008,7 @@ Liên kết nguồn: [`../sut/sqlite_ledger.py`](../../sut/sqlite_ledger.py)
   27:                     balance REAL NOT NULL DEFAULT 0.0,
   28:                     credit_limit REAL NOT NULL DEFAULT 0.0
   29:                 );
-  30: 
+  30:
   31:                 CREATE TABLE IF NOT EXISTS inventory (
   32:                     warehouse_id TEXT NOT NULL,
   33:                     item_id TEXT NOT NULL,
@@ -1007,7 +1017,7 @@ Liên kết nguồn: [`../sut/sqlite_ledger.py`](../../sut/sqlite_ledger.py)
   36:                     unit_price REAL NOT NULL DEFAULT 0.0,
   37:                     PRIMARY KEY (warehouse_id, item_id)
   38:                 );
-  39: 
+  39:
   40:                 CREATE TABLE IF NOT EXISTS orders (
   41:                     order_id TEXT PRIMARY KEY,
   42:                     op_id TEXT NOT NULL,
@@ -1020,7 +1030,7 @@ Liên kết nguồn: [`../sut/sqlite_ledger.py`](../../sut/sqlite_ledger.py)
   49:                     invoice_no TEXT NOT NULL,
   50:                     created_at TEXT NOT NULL
   51:                 );
-  52: 
+  52:
   53:                 CREATE TABLE IF NOT EXISTS ledger_entries (
   54:                     entry_id TEXT PRIMARY KEY,
   55:                     op_id TEXT NOT NULL,
@@ -1034,7 +1044,7 @@ Liên kết nguồn: [`../sut/sqlite_ledger.py`](../../sut/sqlite_ledger.py)
   63:                 );
   64:                 """
   65:             )
-  66: 
+  66:
   67:     def seed_customer(
   68:         self,
   69:         customer_id: str,
@@ -1055,7 +1065,7 @@ Liên kết nguồn: [`../sut/sqlite_ledger.py`](../../sut/sqlite_ledger.py)
   84:                 """,
   85:                 (customer_id, name, float(balance), float(credit_limit)),
   86:             )
-  87: 
+  87:
   88:     def seed_item(
   89:         self,
   90:         warehouse_id: str,
@@ -1095,7 +1105,7 @@ Liên kết nguồn: [`../sut/sqlite_ledger.py`](../../sut/sqlite_ledger.py)
 
 
 ```python
- 109: 
+ 109:
  110:     def commit_payment(
  111:         self,
  112:         op_id: str,
@@ -1129,7 +1139,7 @@ Liên kết nguồn: [`../sut/sqlite_ledger.py`](../../sut/sqlite_ledger.py)
  140:                         "status": row["status"],
  141:                         "deduplicated": True,
  142:                     }
- 143: 
+ 143:
  144:             cust = self._conn.execute(
  145:                 "SELECT balance FROM customers WHERE customer_id = ?",
  146:                 (customer_id,),
@@ -1143,7 +1153,7 @@ Liên kết nguồn: [`../sut/sqlite_ledger.py`](../../sut/sqlite_ledger.py)
  154:                 "UPDATE customers SET balance = round(balance - ?, 2) WHERE customer_id = ?",
  155:                 (float(total_amount), customer_id),
  156:             )
- 157: 
+ 157:
  158:             for item in items:
  159:                 item_id = str(item["item_id"])
  160:                 qty = int(item["qty"])
@@ -1161,13 +1171,13 @@ Liên kết nguồn: [`../sut/sqlite_ledger.py`](../../sut/sqlite_ledger.py)
  172:                     "UPDATE inventory SET stock = stock - ? WHERE warehouse_id = ? AND item_id = ?",
  173:                     (qty, warehouse_id, item_id),
  174:                 )
- 175: 
+ 175:
  176:             self._order_seq += 1
  177:             self._entry_seq += 1
  178:             order_id = f"ord_{self._order_seq:04d}"
  179:             invoice_no = f"inv_{self._order_seq:04d}"
  180:             entry_id = f"led_{self._entry_seq:04d}"
- 181: 
+ 181:
  182:             self._conn.execute(
  183:                 """
  184:                 INSERT INTO orders (
@@ -1205,7 +1215,7 @@ Liên kết nguồn: [`../sut/sqlite_ledger.py`](../../sut/sqlite_ledger.py)
  216:                     created_at,
  217:                 ),
  218:             )
- 219: 
+ 219:
  220:             return {
  221:                 "entry_id": entry_id,
  222:                 "order_id": order_id,
@@ -1214,7 +1224,7 @@ Liên kết nguồn: [`../sut/sqlite_ledger.py`](../../sut/sqlite_ledger.py)
  225:                 "status": "COMMITTED",
  226:                 "deduplicated": False,
  227:             }
- 228: 
+ 228:
  229:     def confirm_order(
  230:         self,
  231:         op_id: str,
@@ -1281,7 +1291,7 @@ Liên kết nguồn: [`../sut/sqlite_ledger.py`](../../sut/sqlite_ledger.py)
 
 
 ```python
- 276: 
+ 276:
  277:     def get_snapshot(
  278:         self,
  279:         customer_id: str,
@@ -1293,7 +1303,7 @@ Liên kết nguồn: [`../sut/sqlite_ledger.py`](../../sut/sqlite_ledger.py)
  285:             "SELECT entry_id FROM ledger_entries ORDER BY rowid ASC"
  286:         ).fetchall()
  287:         ledger_entry_ids = [r["entry_id"] for r in entry_rows]
- 288: 
+ 288:
  289:         latest_order_row = self._conn.execute(
  290:             "SELECT order_id, op_id, owner, customer_id, warehouse_id, items_json, "
  291:             "total_amount, confirmed, invoice_no "
@@ -1314,10 +1324,10 @@ Liên kết nguồn: [`../sut/sqlite_ledger.py`](../../sut/sqlite_ledger.py)
  306:             if latest_order_row is not None
  307:             else None
  308:         )
- 309: 
+ 309:
  310:         eff_customer_id = customer_id or (latest_order["customer_id"] if latest_order is not None else "")
  311:         eff_warehouse_id = warehouse_id or (latest_order["warehouse_id"] if latest_order is not None else "")
- 312: 
+ 312:
  313:         cust_row = self._conn.execute(
  314:             "SELECT customer_id, name, balance, credit_limit FROM customers WHERE customer_id = ?",
  315:             (eff_customer_id,),
@@ -1332,7 +1342,7 @@ Liên kết nguồn: [`../sut/sqlite_ledger.py`](../../sut/sqlite_ledger.py)
  324:             if cust_row is not None
  325:             else None
  326:         )
- 327: 
+ 327:
  328:         if item_ids:
  329:             placeholders = ",".join("?" for _ in item_ids)
  330:             inv_rows = self._conn.execute(
@@ -1346,7 +1356,7 @@ Liên kết nguồn: [`../sut/sqlite_ledger.py`](../../sut/sqlite_ledger.py)
  338:                 "WHERE warehouse_id = ? ORDER BY item_id",
  339:                 (eff_warehouse_id,),
  340:             ).fetchall()
- 341: 
+ 341:
  342:         inventory = {
  343:             r["item_id"]: {
  344:                 "item_name": r["item_name"],
@@ -1356,7 +1366,7 @@ Liên kết nguồn: [`../sut/sqlite_ledger.py`](../../sut/sqlite_ledger.py)
  348:             for r in inv_rows
  349:         }
  350:         inventory_stock = {r["item_id"]: int(r["stock"]) for r in inv_rows}
- 351: 
+ 351:
  352:         return {
  353:             "customer": customer,
  354:             "warehouse_id": eff_warehouse_id,
@@ -1366,7 +1376,7 @@ Liên kết nguồn: [`../sut/sqlite_ledger.py`](../../sut/sqlite_ledger.py)
  358:             "ledger_entry_ids": ledger_entry_ids,
  359:             "latest_order": latest_order,
  360:         }
- 361: 
+ 361:
  362:     def close(self) -> None:
  363:         """Close underlying SQLite connection."""
  364:         self._conn.close()
@@ -1392,29 +1402,29 @@ Liên kết nguồn: [`../sut/workflow_b.py`](../../sut/workflow_b.py)
 
 ```python
    1: """Workflow B: 4-step TPC-C order entry SUT backed by SQLiteLedger."""
-   2: 
+   2:
    3: from __future__ import annotations
-   4: 
+   4:
    5: import hashlib
    6: from typing import Any
-   7: 
+   7:
    8: from sut.base import BoundaryFlags, WorkflowSUT
    9: from sut.clock import FakeClock
   10: from sut.sqlite_ledger import SQLiteLedger
-  11: 
-  12: 
+  11:
+  12:
   13: class WorkflowB(WorkflowSUT):
   14:     """4-step TPC-C order entry workflow (select customer/warehouse -> lines -> payment -> confirm)."""
-  15: 
+  15:
   16:     workflow_id = "B"
-  17: 
+  17:
   18:     _STEP_ACTIONS = {
   19:         1: "select_customer_warehouse",
   20:         2: "add_order_lines",
   21:         3: "payment",
   22:         4: "confirm",
   23:     }
-  24: 
+  24:
   25:     def __init__(
   26:         self,
   27:         ledger: SQLiteLedger,
@@ -1428,21 +1438,21 @@ Liên kết nguồn: [`../sut/workflow_b.py`](../../sut/workflow_b.py)
   35:         self.user_id = user_id
   36:         self.device_id = device_id
   37:         self.session_seq = session_seq
-  38: 
+  38:
   39:         self.session_id = f"sess_B_{user_id}_{session_seq:04d}"
   40:         self.op_id = f"op_B_{session_seq:04d}"
   41:         self.effect_committed = False
-  42: 
+  42:
   43:         self.current_step = 0
   44:         self.completed_steps: list[int] = []
-  45: 
+  45:
   46:         # Workflow data fields (D)
   47:         self.customer_id = ""
   48:         self.warehouse_id = ""
   49:         self.items: list[dict[str, Any]] = []
   50:         self.total_amount = 0.0
   51:         self.confirmed = False
-  52: 
+  52:
   53:         # Live-only session overhead
   54:         self._refresh_seq = 0
   55:         self.session_token = ""
@@ -1452,7 +1462,7 @@ Liên kết nguồn: [`../sut/workflow_b.py`](../../sut/workflow_b.py)
   59:         self._validation_cache: dict[str, Any] = {}
   60:         self._draft_history: list[dict[str, Any]] = []
   61:         self._warehouse_inventory_view: dict[str, Any] | None = None
-  62: 
+  62:
   63:     def _refresh_volatile_tokens(self) -> None:
   64:         """Deterministically derive volatile session_token and nonce without global RNG or wall clock."""
   65:         self._refresh_seq += 1
@@ -1462,13 +1472,13 @@ Liên kết nguồn: [`../sut/workflow_b.py`](../../sut/workflow_b.py)
   69:         )
   70:         self.session_token = hashlib.sha256(f"tok:{seed_material}".encode("utf-8")).hexdigest()[:24]
   71:         self.nonce = hashlib.sha256(f"nonce:{seed_material}".encode("utf-8")).hexdigest()[:16]
-  72: 
+  72:
   73:     def _reset_data_fields(self) -> None:
   74:         self.customer_id = ""
   75:         self.warehouse_id = ""
   76:         self.items = []
   77:         self.total_amount = 0.0
-  78: 
+  78:
   79:     def _commit_payment(self, effective_op_id: str) -> dict[str, Any]:
   80:         result = self.ledger.commit_payment(
   81:             op_id=effective_op_id,
@@ -1482,7 +1492,7 @@ Liên kết nguồn: [`../sut/workflow_b.py`](../../sut/workflow_b.py)
   89:         )
   90:         self.effect_committed = True
   91:         return result
-  92: 
+  92:
   93:     @staticmethod
   94:     def _normalize_items(raw_items: list[dict[str, Any]]) -> list[dict[str, Any]]:
   95:         return [
@@ -1493,18 +1503,18 @@ Liên kết nguồn: [`../sut/workflow_b.py`](../../sut/workflow_b.py)
  100:             }
  101:             for it in raw_items
  102:         ]
- 103: 
+ 103:
  104:     def run_step(self, step_idx: int, payload: dict[str, Any], op_id: str | None = None) -> dict[str, Any]:
  105:         if step_idx not in self._STEP_ACTIONS:
  106:             raise ValueError(f"Invalid WorkflowB step index: {step_idx}")
- 107: 
+ 107:
  108:         self.clock.advance(1.0)
  109:         ts = self.clock.now_iso()
  110:         if op_id is not None:
  111:             self.op_id = op_id
- 112: 
+ 112:
  113:         result: dict[str, Any] = {"step": step_idx, "timestamp": ts}
- 114: 
+ 114:
  115:         if step_idx == 1:
  116:             self.customer_id = str(payload.get("customer_id", ""))
  117:             self.warehouse_id = str(payload.get("warehouse_id", ""))
@@ -1529,11 +1539,11 @@ Liên kết nguồn: [`../sut/workflow_b.py`](../../sut/workflow_b.py)
  136:             )
  137:             if confirm_res is not None:
  138:                 result.update(confirm_res)
- 139: 
+ 139:
  140:         self.current_step = step_idx
  141:         if step_idx not in self.completed_steps:
  142:             self.completed_steps.append(step_idx)
- 143: 
+ 143:
  144:         self._event_log.append(
  145:             {
  146:                 "step": step_idx,
@@ -1554,16 +1564,16 @@ Liên kết nguồn: [`../sut/workflow_b.py`](../../sut/workflow_b.py)
  161:             }
  162:         )
  163:         return result
- 164: 
+ 164:
  165:     def get_next_step(self) -> int | None:
  166:         if self.current_step < 4:
  167:             return self.current_step + 1
  168:         return None
- 169: 
+ 169:
  170:     def finalize_resumed_session(self) -> None:
  171:         """No-op after resumption; missing (R) faults surface on effect replay."""
  172:         return None
- 173: 
+ 173:
  174:     def replay_effect(self, op_id: str | None = None) -> dict[str, Any]:
  175:         effective_op_id = op_id if op_id is not None else self.op_id
  176:         result = self._commit_payment(effective_op_id)
@@ -1594,7 +1604,7 @@ Liên kết nguồn: [`../sut/workflow_b.py`](../../sut/workflow_b.py)
 
 
 ```python
- 184: 
+ 184:
  185:     def _build_boundary_dict(self, flags: BoundaryFlags) -> dict[str, Any]:
  186:         use_i, use_d, use_p, use_r = flags
  187:         snapshot: dict[str, Any] = {}
@@ -1622,11 +1632,11 @@ Liên kết nguồn: [`../sut/workflow_b.py`](../../sut/workflow_b.py)
  209:                 "effect_committed": self.effect_committed,
  210:             }
  211:         return snapshot
- 212: 
+ 212:
  213:     def save(self, cut_k: int, flags: BoundaryFlags = (True, True, True, True)) -> dict[str, Any]:
  214:         del cut_k
  215:         return self.json_roundtrip(self._build_boundary_dict(flags))
- 216: 
+ 216:
  217:     def save_all_structural(self) -> dict[str, Any]:
  218:         ui_buffers: dict[str, Any] = {
  219:             "validation_cache": dict(self._validation_cache),
@@ -1638,13 +1648,13 @@ Liên kết nguồn: [`../sut/workflow_b.py`](../../sut/workflow_b.py)
  225:         payload["event_log"] = list(self._event_log)
  226:         payload["ui_buffers"] = ui_buffers
  227:         return self.json_roundtrip(payload)
- 228: 
+ 228:
  229:     def save_all(self) -> dict[str, Any]:
  230:         payload = self.save_all_structural()
  231:         if 1 in self.completed_steps and self._warehouse_inventory_view is not None:
  232:             payload["ui_buffers"]["warehouse_inventory_view"] = self._warehouse_inventory_view
  233:         return self.json_roundtrip(payload)
- 234: 
+ 234:
  235:     def restore(self, snapshot: dict[str, Any], user_id: str, device_id: str) -> bool:
  236:         if "I" in snapshot:
  237:             identity = snapshot["I"]
@@ -1657,7 +1667,7 @@ Liên kết nguồn: [`../sut/workflow_b.py`](../../sut/workflow_b.py)
  244:             # Missing (I): caller identity is accepted blindly without ownership verification.
  245:             self.user_id = user_id
  246:             self.device_id = device_id
- 247: 
+ 247:
  248:         if "D" in snapshot:
  249:             data = snapshot["D"]
  250:             self.customer_id = str(data.get("customer_id", ""))
@@ -1666,7 +1676,7 @@ Liên kết nguồn: [`../sut/workflow_b.py`](../../sut/workflow_b.py)
  253:             self.total_amount = float(data.get("total_amount", 0.0))
  254:         else:
  255:             self._reset_data_fields()
- 256: 
+ 256:
  257:         if "P" in snapshot:
  258:             progress = snapshot["P"]
  259:             self.current_step = int(progress.get("current_step", 0))
@@ -1676,18 +1686,18 @@ Liên kết nguồn: [`../sut/workflow_b.py`](../../sut/workflow_b.py)
  263:             self.current_step = 0
  264:             self.completed_steps = []
  265:             self.confirmed = False
- 266: 
+ 266:
  267:         if "R" in snapshot:
  268:             receipt = snapshot["R"]
  269:             self.op_id = str(receipt["op_id"])
  270:             self.effect_committed = bool(receipt.get("effect_committed", False))
  271:         else:
  272:             self.effect_committed = False
- 273: 
+ 273:
  274:         self.clock.advance(60.0)
  275:         self._refresh_volatile_tokens()
  276:         return True
- 277: 
+ 277:
  278:     def observe(self) -> dict[str, Any]:
  279:         snap = self.ledger.get_snapshot(self.customer_id, self.warehouse_id)
  280:         latest_order = snap["latest_order"]
@@ -1702,7 +1712,7 @@ Liên kết nguồn: [`../sut/workflow_b.py`](../../sut/workflow_b.py)
  289:                 "confirmed": latest_order["confirmed"],
  290:                 "owner": latest_order["owner"],
  291:             }
- 292: 
+ 292:
  293:         obs: dict[str, Any] = {
  294:             "final_order": final_order,
  295:             "current_step": self.current_step,
@@ -1718,7 +1728,7 @@ Liên kết nguồn: [`../sut/workflow_b.py`](../../sut/workflow_b.py)
  305:             "unordered_tags": [f"step_{s}" for s in self.completed_steps],
  306:         }
  307:         return self.json_roundtrip(obs)
- 308: 
+ 308:
  309:     def observe_surface_ui(self) -> dict[str, Any]:
  310:         return self.json_roundtrip(
  311:             {
@@ -1748,18 +1758,18 @@ Liên kết nguồn: [`../sut/__init__.py`](../../sut/__init__.py)
 
 ```python
    1: """Systems Under Test (SUT) and reference workflow models."""
-   2: 
+   2:
    3: from __future__ import annotations
-   4: 
+   4:
    5: from typing import Any
-   6: 
+   6:
    7: from sut.base import CONFIG_TO_FLAGS, BoundaryFlags, WorkflowSUT
    8: from sut.clock import FakeClock
    9: from sut.reference import reference_observe, reference_workflow_a, reference_workflow_b
   10: from sut.sqlite_ledger import SQLiteLedger
   11: from sut.workflow_a import SubmissionStore, WorkflowA
   12: from sut.workflow_b import WorkflowB
-  13: 
+  13:
   14: __all__ = [
   15:     "WorkflowSUT",
   16:     "BoundaryFlags",
@@ -1775,8 +1785,8 @@ Liên kết nguồn: [`../sut/__init__.py`](../../sut/__init__.py)
   26:     "create_backend",
   27:     "create_session",
   28: ]
-  29: 
-  30: 
+  29:
+  30:
   31: def create_backend(
   32:     workflow_id: str,
   33:     input_data: dict[str, Any],
@@ -1786,13 +1796,13 @@ Liên kết nguồn: [`../sut/__init__.py`](../../sut/__init__.py)
   37:     del clock
   38:     if workflow_id == "A":
   39:         return SubmissionStore()
-  40: 
+  40:
   41:     if workflow_id == "B":
   42:         ledger = SQLiteLedger()
   43:         seed_src = input_data.get("seed_state", input_data)
   44:         seeded_customers: set[str] = set()
   45:         seeded_items: set[tuple[str, str]] = set()
-  46: 
+  46:
   47:         for cust in seed_src.get("customers", []):
   48:             cid = str(cust["customer_id"])
   49:             ledger.seed_customer(
@@ -1802,7 +1812,7 @@ Liên kết nguồn: [`../sut/__init__.py`](../../sut/__init__.py)
   53:                 credit_limit=float(cust.get("credit_limit", 10000.0)),
   54:             )
   55:             seeded_customers.add(cid)
-  56: 
+  56:
   57:         for inv in seed_src.get("inventory", []):
   58:             wh = str(inv["warehouse_id"])
   59:             iid = str(inv["item_id"])
@@ -1814,11 +1824,11 @@ Liên kết nguồn: [`../sut/__init__.py`](../../sut/__init__.py)
   65:                 item_name=str(inv.get("item_name", "")),
   66:             )
   67:             seeded_items.add((wh, iid))
-  68: 
+  68:
   69:         steps = input_data.get("steps", {})
   70:         step1 = steps.get(1) or steps.get("1") or input_data.get("step_1") or input_data
   71:         step2 = steps.get(2) or steps.get("2") or input_data.get("step_2") or input_data
-  72: 
+  72:
   73:         customer_id = step1.get("customer_id") if isinstance(step1, dict) else None
   74:         warehouse_id = step1.get("warehouse_id") if isinstance(step1, dict) else None
   75:         if customer_id and str(customer_id) not in seeded_customers:
@@ -1828,7 +1838,7 @@ Liên kết nguồn: [`../sut/__init__.py`](../../sut/__init__.py)
   79:                 name=str(step1.get("customer_name", "")),
   80:                 credit_limit=float(input_data.get("credit_limit", 10000.0)),
   81:             )
-  82: 
+  82:
   83:         items = step2.get("items", []) if isinstance(step2, dict) else []
   84:         if warehouse_id and items:
   85:             wh = str(warehouse_id)
@@ -1842,12 +1852,12 @@ Liên kết nguồn: [`../sut/__init__.py`](../../sut/__init__.py)
   93:                         unit_price=float(it.get("unit_price", 10.0)),
   94:                         item_name=str(it.get("item_name", "")),
   95:                     )
-  96: 
+  96:
   97:         return ledger
-  98: 
+  98:
   99:     raise ValueError(f"Unsupported workflow_id: {workflow_id!r}")
- 100: 
- 101: 
+ 100:
+ 101:
  102: def create_session(
  103:     workflow_id: str,
  104:     backend: SubmissionStore | SQLiteLedger,
@@ -1893,13 +1903,13 @@ Liên kết nguồn: [`../gen/inputs.py`](../../gen/inputs.py)
 
 ```python
    1: """Deterministic input generators for Workflow A (5-step application) and Workflow B (TPC-C order entry)."""
-   2: 
+   2:
    3: from __future__ import annotations
-   4: 
+   4:
    5: import random
    6: import string
    7: from typing import Any
-   8: 
+   8:
    9: _FIRST_NAMES = (
   10:     "An", "Binh", "Chi", "Dung", "Giang", "Hai", "Khanh", "Linh", "Minh", "Nam",
   11:     "Phuong", "Quan", "Thao", "Trang", "Tuan", "Vy",
@@ -1909,8 +1919,8 @@ Liên kết nguồn: [`../gen/inputs.py`](../../gen/inputs.py)
   15: )
   16: _RELATIONS = ("spouse", "child", "parent")
   17: _PAYLOAD_ALPHABET = string.ascii_letters + string.digits + " _-.,;:"
-  18: 
-  19: 
+  18:
+  19:
   20: def _make_attachment_payload(rng: random.Random, target_len: int = 1500) -> str:
   21:     """Generate a deterministic ~1500-char payload using only the provided RNG."""
   22:     chunks: list[str] = []
@@ -1923,27 +1933,27 @@ Liên kết nguồn: [`../gen/inputs.py`](../../gen/inputs.py)
   29:         current_len += len(line)
   30:         block_idx += 1
   31:     return "".join(chunks)[:target_len]
-  32: 
-  33: 
+  32:
+  33:
   34: def _generate_workflow_a_input(rng: random.Random, idx: int, has_dependents: bool) -> dict[str, Any]:
   35:     """Build a single deterministic input dictionary for Workflow A."""
   36:     uid_num = rng.randint(1000, 9999)
   37:     other_uid_num = rng.randint(1000, 9999)
   38:     while other_uid_num == uid_num:
   39:         other_uid_num = rng.randint(1000, 9999)
-  40: 
+  40:
   41:     dev_num = rng.randint(100, 999)
   42:     alt_dev_num = rng.randint(100, 999)
   43:     while alt_dev_num == dev_num:
   44:         alt_dev_num = rng.randint(100, 999)
   45:     other_dev_num = rng.randint(100, 999)
-  46: 
+  46:
   47:     first = rng.choice(_FIRST_NAMES)
   48:     last = rng.choice(_LAST_NAMES)
   49:     full_name = f"{last} {first}"
   50:     email = f"{first.lower()}.{last.lower()}.{idx}.{rng.randint(10, 99)}@example.edu"
   51:     national_id = f"{rng.randint(100000000000, 999999999999)}"
-  52: 
+  52:
   53:     dependents: list[dict[str, Any]] = []
   54:     if has_dependents:
   55:         n_deps = rng.randint(1, 3)
@@ -1958,10 +1968,10 @@ Liên kết nguồn: [`../gen/inputs.py`](../../gen/inputs.py)
   64:                     "age": age,
   65:                 }
   66:             )
-  67: 
+  67:
   68:     attachment_name = f"dossier_{idx}_{rng.randint(1000, 9999)}.pdf"
   69:     raw_content = _make_attachment_payload(rng, target_len=1500)
-  70: 
+  70:
   71:     return {
   72:         "user_id": f"user_a_{idx}_{uid_num}",
   73:         "device_id": f"dev_a_{idx}_primary_{dev_num}",
@@ -1991,24 +2001,24 @@ Liên kết nguồn: [`../gen/inputs.py`](../../gen/inputs.py)
   97:             },
   98:         },
   99:     }
- 100: 
- 101: 
+ 100:
+ 101:
  102: def _generate_workflow_b_input(rng: random.Random, idx: int) -> dict[str, Any]:
  103:     """Build a single deterministic input dictionary for Workflow B with >=5x headroom."""
  104:     uid_num = rng.randint(1000, 9999)
  105:     other_uid_num = rng.randint(1000, 9999)
  106:     while other_uid_num == uid_num:
  107:         other_uid_num = rng.randint(1000, 9999)
- 108: 
+ 108:
  109:     dev_num = rng.randint(100, 999)
  110:     alt_dev_num = rng.randint(100, 999)
  111:     while alt_dev_num == dev_num:
  112:         alt_dev_num = rng.randint(100, 999)
  113:     other_dev_num = rng.randint(100, 999)
- 114: 
+ 114:
  115:     customer_id = f"cust_{idx}_{rng.randint(1000, 9999)}"
  116:     warehouse_id = f"wh_{idx % 4 + 1}"
- 117: 
+ 117:
  118:     n_catalog = rng.randint(3, 5)
  119:     catalog_items: list[dict[str, Any]] = []
  120:     for item_idx in range(n_catalog):
@@ -2020,13 +2030,13 @@ Liên kết nguồn: [`../gen/inputs.py`](../../gen/inputs.py)
  126:                 "unit_price": unit_price,
  127:             }
  128:         )
- 129: 
+ 129:
  130:     n_ordered = rng.randint(1, min(3, n_catalog))
  131:     chosen_catalog = rng.sample(catalog_items, k=n_ordered)
  132:     order_items: list[dict[str, Any]] = []
  133:     qty_by_item: dict[str, int] = {}
  134:     order_total = 0
- 135: 
+ 135:
  136:     for entry in chosen_catalog:
  137:         qty = rng.randint(1, 5)
  138:         item_id = entry["item_id"]
@@ -2040,7 +2050,7 @@ Liên kết nguồn: [`../gen/inputs.py`](../../gen/inputs.py)
  146:                 "unit_price": unit_price,
  147:             }
  148:         )
- 149: 
+ 149:
  150:     inventory: list[dict[str, Any]] = []
  151:     for entry in catalog_items:
  152:         ordered_qty = qty_by_item.get(entry["item_id"], 0)
@@ -2053,9 +2063,9 @@ Liên kết nguồn: [`../gen/inputs.py`](../../gen/inputs.py)
  159:                 "unit_price": entry["unit_price"],
  160:             }
  161:         )
- 162: 
+ 162:
  163:     initial_balance = order_total * 5 + rng.randint(100, 1000)
- 164: 
+ 164:
  165:     return {
  166:         "user_id": f"user_b_{idx}_{uid_num}",
  167:         "device_id": f"dev_b_{idx}_primary_{dev_num}",
@@ -2087,8 +2097,8 @@ Liên kết nguồn: [`../gen/inputs.py`](../../gen/inputs.py)
  193:             },
  194:         },
  195:     }
- 196: 
- 197: 
+ 196:
+ 197:
  198: def generate_inputs(workflow_id: str, n: int, seed: int) -> list[dict[str, Any]]:
  199:     """Generate ``n`` deterministic workflow inputs using ``random.Random(seed)`` only."""
  200:     if n < 0:
@@ -2097,9 +2107,9 @@ Liên kết nguồn: [`../gen/inputs.py`](../../gen/inputs.py)
  203:         raise ValueError(f"Unsupported workflow_id: {workflow_id!r}")
  204:     if n == 0:
  205:         return []
- 206: 
+ 206:
  207:     rng = random.Random(seed)
- 208: 
+ 208:
  209:     if workflow_id == "A":
  210:         if n >= 2:
  211:             n_true = (n + 1) // 2
@@ -2108,7 +2118,7 @@ Liên kết nguồn: [`../gen/inputs.py`](../../gen/inputs.py)
  214:         else:
  215:             dep_flags = [rng.choice([True, False])]
  216:         return [_generate_workflow_a_input(rng, idx, dep_flags[idx]) for idx in range(n)]
- 217: 
+ 217:
  218:     return [_generate_workflow_b_input(rng, idx) for idx in range(n)]
 ```
 **Giải thích**
@@ -2138,28 +2148,28 @@ Liên kết nguồn: [`../gen/inputs.py`](../../gen/inputs.py)
 
 Liên kết nguồn: [`../gen/cuts.py`](../../gen/cuts.py)
 
-[Nguồn hiện hành gen/cuts.py L1–L127](../../gen/cuts.py#L1-L127)
+[Nguồn hiện hành gen/cuts.py L1–L139](../../gen/cuts.py#L1-L139)
 
 
 ```python
    1: """Cut-point definitions and prefix execution helpers for Workflows A and B."""
-   2: 
+   2:
    3: from __future__ import annotations
-   4: 
+   4:
    5: from dataclasses import dataclass
    6: from typing import Any
-   7: 
+   7:
    8: from sut.base import WorkflowSUT
-   9: 
-  10: 
+   9:
+  10:
   11: @dataclass(frozen=True)
   12: class CutPoint:
   13:     """Valid interruption cut point and its semantic cut class."""
-  14: 
+  14:
   15:     cut_k: int
   16:     cut_class: str
-  17: 
-  18: 
+  17:
+  18:
   19: _CUTS_A_WITH_DEP: tuple[CutPoint, ...] = (
   20:     CutPoint(1, "start"),
   21:     CutPoint(2, "middle"),
@@ -2167,108 +2177,120 @@ Liên kết nguồn: [`../gen/cuts.py`](../../gen/cuts.py)
   23:     CutPoint(4, "pre-effect"),
   24:     CutPoint(5, "post-commit"),
   25: )
-  26: 
+  26:
   27: _CUTS_A_NO_DEP: tuple[CutPoint, ...] = (
   28:     CutPoint(1, "start"),
   29:     CutPoint(3, "middle"),
   30:     CutPoint(4, "pre-effect"),
   31:     CutPoint(5, "post-commit"),
   32: )
-  33: 
+  33:
   34: _CUTS_B: tuple[CutPoint, ...] = (
   35:     CutPoint(1, "start"),
   36:     CutPoint(2, "pre-effect"),
   37:     CutPoint(3, "post-commit"),
   38: )
-  39: 
-  40: 
-  41: def get_valid_cuts(workflow_id: str, input_data: dict[str, Any] | None = None) -> list[CutPoint]:
-  42:     """Return valid cut points for ``workflow_id`` (filtered by branching if ``input_data`` given)."""
-  43:     if workflow_id == "A":
-  44:         if input_data is not None and not input_data.get("has_dependents", True):
-  45:             return list(_CUTS_A_NO_DEP)
-  46:         return list(_CUTS_A_WITH_DEP)
-  47:     if workflow_id == "B":
-  48:         return list(_CUTS_B)
-  49:     raise ValueError(f"Unsupported workflow_id: {workflow_id!r}")
-  50: 
-  51: 
-  52: def steps_for_input(workflow_id: str, input_data: dict[str, Any]) -> list[int]:
-  53:     """Return the ordered list of step indices executed in a normal run of ``input_data``."""
-  54:     if workflow_id == "A":
-  55:         if input_data.get("has_dependents", True):
-  56:             return [1, 2, 3, 4, 5]
-  57:         return [1, 3, 4, 5]
-  58:     if workflow_id == "B":
-  59:         return [1, 2, 3, 4]
-  60:     raise ValueError(f"Unsupported workflow_id: {workflow_id!r}")
-  61: 
-  62: 
-  63: def total_steps_for_input(workflow_id: str, input_data: dict[str, Any]) -> int:
-  64:     """Return total step count ``m`` required to complete ``input_data``."""
-  65:     return len(steps_for_input(workflow_id, input_data))
-  66: 
-  67: 
-  68: def get_step_payload(input_data: dict[str, Any], step_idx: int) -> dict[str, Any] | None:
-  69:     """Look up payload for ``step_idx`` supporting int or JSON-stringified dict keys."""
-  70:     steps = input_data.get("steps", {})
-  71:     if step_idx in steps:
-  72:         return steps[step_idx]
-  73:     str_key = str(step_idx)
-  74:     if str_key in steps:
-  75:         return steps[str_key]
-  76:     return None
-  77: 
-  78: 
-  79: def execute_prefix_steps(sut: WorkflowSUT, input_data: dict[str, Any], cut_k: int) -> int:
-  80:     """Execute workflow steps up to ``cut_k`` on ``sut`` and return count ``j`` executed."""
-  81:     workflow_id = sut.workflow_id
-  82:     valid_cuts = {cp.cut_k for cp in get_valid_cuts(workflow_id, input_data)}
-  83:     if cut_k not in valid_cuts:
-  84:         raise ValueError(
-  85:             f"Invalid cut_k={cut_k!r} for workflow={workflow_id!r}; valid={sorted(valid_cuts)}"
-  86:         )
-  87: 
-  88:     prefix = [step for step in steps_for_input(workflow_id, input_data) if step <= cut_k]
-  89:     for step_idx in prefix:
-  90:         payload = get_step_payload(input_data, step_idx)
-  91:         if payload is None:
-  92:             raise KeyError(f"Missing payload for step {step_idx} in input_data")
-  93:         sut.run_step(step_idx, payload)
-  94:     return len(prefix)
-  95: 
-  96: 
-  97: def validate_cuts_against_config(cfg: dict[str, Any]) -> None:
-  98:     """Validate that YAML ``workflows`` cut definitions match canonical generator cuts."""
-  99:     workflows = cfg.get("workflows", {})
- 100:     if not workflows:
- 101:         return
- 102: 
- 103:     expected_by_wf: dict[str, dict[int, str]] = {
- 104:         "A": {cp.cut_k: cp.cut_class for cp in _CUTS_A_WITH_DEP},
- 105:         "B": {cp.cut_k: cp.cut_class for cp in _CUTS_B},
- 106:     }
- 107:     for wf_id, expected_map in expected_by_wf.items():
- 108:         if wf_id not in workflows:
- 109:             continue
- 110:         raw_classes = workflows[wf_id].get("cut_classes", {})
- 111:         parsed = {int(k): str(v) for k, v in raw_classes.items()}
- 112:         if parsed != expected_map:
- 113:             raise ValueError(
- 114:                 f"Config workflows.{wf_id}.cut_classes mismatch: expected {expected_map}, got {parsed}"
- 115:             )
- 116:         if wf_id == "A":
- 117:             n_no_dep = int(workflows["A"].get("valid_cuts_without_dependents", len(_CUTS_A_NO_DEP)))
- 118:             n_with_dep = int(workflows["A"].get("valid_cuts_with_dependents", len(_CUTS_A_WITH_DEP)))
- 119:             if n_no_dep != len(_CUTS_A_NO_DEP) or n_with_dep != len(_CUTS_A_WITH_DEP):
- 120:                 raise ValueError(
- 121:                     f"Config workflows.A cut counts mismatch: got ({n_no_dep}, {n_with_dep}), "
- 122:                     f"expected ({len(_CUTS_A_NO_DEP)}, {len(_CUTS_A_WITH_DEP)})"
- 123:                 )
- 124:         elif wf_id == "B":
- 125:             n_cuts = int(workflows["B"].get("valid_cuts", len(_CUTS_B)))
- 126:             if n_cuts != len(_CUTS_B):
- 127:                 raise ValueError(f"Config workflows.B.valid_cuts mismatch: got {n_cuts}, expected {len(_CUTS_B)}")
+  39:
+  40:
+  41: def _resolve_has_dependents(input_data: dict[str, Any] | None) -> bool:
+  42:     """Resolve Workflow A branch flag consistently with WorkflowA.run_step(1)."""
+  43:     if input_data is None:
+  44:         return True
+  45:     s1 = get_step_payload(input_data, 1)
+  46:     has_s1 = isinstance(s1, dict) and "has_dependents" in s1
+  47:     s1_val = bool(s1["has_dependents"]) if has_s1 else False
+  48:     if "has_dependents" in input_data and bool(input_data["has_dependents"]) != s1_val:
+  49:         raise ValueError("Inconsistent has_dependents between input_data and steps[1]")
+  50:     return s1_val
+  51:
+  52:
+  53: def get_valid_cuts(workflow_id: str, input_data: dict[str, Any] | None = None) -> list[CutPoint]:
+  54:     """Return valid cut points for ``workflow_id`` (filtered by branching if ``input_data`` given)."""
+  55:     if workflow_id == "A":
+  56:         if input_data is not None and not _resolve_has_dependents(input_data):
+  57:             return list(_CUTS_A_NO_DEP)
+  58:         return list(_CUTS_A_WITH_DEP)
+  59:     if workflow_id == "B":
+  60:         return list(_CUTS_B)
+  61:     raise ValueError(f"Unsupported workflow_id: {workflow_id!r}")
+  62:
+  63:
+  64: def steps_for_input(workflow_id: str, input_data: dict[str, Any]) -> list[int]:
+  65:     """Return the ordered list of step indices executed in a normal run of ``input_data``."""
+  66:     if workflow_id == "A":
+  67:         if _resolve_has_dependents(input_data):
+  68:             return [1, 2, 3, 4, 5]
+  69:         return [1, 3, 4, 5]
+  70:     if workflow_id == "B":
+  71:         return [1, 2, 3, 4]
+  72:     raise ValueError(f"Unsupported workflow_id: {workflow_id!r}")
+  73:
+  74:
+  75: def total_steps_for_input(workflow_id: str, input_data: dict[str, Any]) -> int:
+  76:     """Return total step count ``m`` required to complete ``input_data``."""
+  77:     return len(steps_for_input(workflow_id, input_data))
+  78:
+  79:
+  80: def get_step_payload(input_data: dict[str, Any], step_idx: int) -> dict[str, Any] | None:
+  81:     """Look up payload for ``step_idx`` supporting int or JSON-stringified dict keys."""
+  82:     steps = input_data.get("steps", {})
+  83:     if step_idx in steps:
+  84:         return steps[step_idx]
+  85:     str_key = str(step_idx)
+  86:     if str_key in steps:
+  87:         return steps[str_key]
+  88:     return None
+  89:
+  90:
+  91: def execute_prefix_steps(sut: WorkflowSUT, input_data: dict[str, Any], cut_k: int) -> int:
+  92:     """Execute workflow steps up to ``cut_k`` on ``sut`` and return count ``j`` executed."""
+  93:     workflow_id = sut.workflow_id
+  94:     valid_cuts = {cp.cut_k for cp in get_valid_cuts(workflow_id, input_data)}
+  95:     if cut_k not in valid_cuts:
+  96:         raise ValueError(
+  97:             f"Invalid cut_k={cut_k!r} for workflow={workflow_id!r}; valid={sorted(valid_cuts)}"
+  98:         )
+  99:
+ 100:     prefix = [step for step in steps_for_input(workflow_id, input_data) if step <= cut_k]
+ 101:     for step_idx in prefix:
+ 102:         payload = get_step_payload(input_data, step_idx)
+ 103:         if payload is None:
+ 104:             raise KeyError(f"Missing payload for step {step_idx} in input_data")
+ 105:         sut.run_step(step_idx, payload)
+ 106:     return len(prefix)
+ 107:
+ 108:
+ 109: def validate_cuts_against_config(cfg: dict[str, Any]) -> None:
+ 110:     """Validate that YAML ``workflows`` cut definitions match canonical generator cuts."""
+ 111:     workflows = cfg.get("workflows", {})
+ 112:     if not workflows:
+ 113:         return
+ 114:
+ 115:     expected_by_wf: dict[str, dict[int, str]] = {
+ 116:         "A": {cp.cut_k: cp.cut_class for cp in _CUTS_A_WITH_DEP},
+ 117:         "B": {cp.cut_k: cp.cut_class for cp in _CUTS_B},
+ 118:     }
+ 119:     for wf_id, expected_map in expected_by_wf.items():
+ 120:         if wf_id not in workflows:
+ 121:             continue
+ 122:         raw_classes = workflows[wf_id].get("cut_classes", {})
+ 123:         parsed = {int(k): str(v) for k, v in raw_classes.items()}
+ 124:         if parsed != expected_map:
+ 125:             raise ValueError(
+ 126:                 f"Config workflows.{wf_id}.cut_classes mismatch: expected {expected_map}, got {parsed}"
+ 127:             )
+ 128:         if wf_id == "A":
+ 129:             n_no_dep = int(workflows["A"].get("valid_cuts_without_dependents", len(_CUTS_A_NO_DEP)))
+ 130:             n_with_dep = int(workflows["A"].get("valid_cuts_with_dependents", len(_CUTS_A_WITH_DEP)))
+ 131:             if n_no_dep != len(_CUTS_A_NO_DEP) or n_with_dep != len(_CUTS_A_WITH_DEP):
+ 132:                 raise ValueError(
+ 133:                     f"Config workflows.A cut counts mismatch: got ({n_no_dep}, {n_with_dep}), "
+ 134:                     f"expected ({len(_CUTS_A_NO_DEP)}, {len(_CUTS_A_WITH_DEP)})"
+ 135:                 )
+ 136:         elif wf_id == "B":
+ 137:             n_cuts = int(workflows["B"].get("valid_cuts", len(_CUTS_B)))
+ 138:             if n_cuts != len(_CUTS_B):
+ 139:                 raise ValueError(f"Config workflows.B.valid_cuts mismatch: got {n_cuts}, expected {len(_CUTS_B)}")
 ```
 **Giải thích**
 
@@ -2283,22 +2305,22 @@ Liên kết nguồn: [`../gen/cuts.py`](../../gen/cuts.py)
 
 ### 5.3. Tầng Chuẩn hóa & Oracle Biến hình (`mr/`)
 
-#### File 9: `mr/normalize.py` (161 dòng)
+#### File 9: `mr/normalize.py` (172 dòng)
 
 Liên kết nguồn: [`../mr/normalize.py`](../../mr/normalize.py)
 
-[Nguồn hiện hành mr/normalize.py L1–L161](../../mr/normalize.py#L1-L161)
+[Nguồn hiện hành mr/normalize.py L1–L172](../../mr/normalize.py#L1-L172)
 
 
 ```python
    1: """Observation normalization (N0-N3) and field-level diffing for metamorphic checks."""
-   2: 
+   2:
    3: from __future__ import annotations
-   4: 
+   4:
    5: import copy
    6: import json
    7: from typing import Any, Sequence
-   8: 
+   8:
    9: VALID_NORM_LEVELS: tuple[str, ...] = ("N0", "N1", "N2", "N3")
   10: NORM_PROFILE_FLAGS: dict[str, tuple[bool, bool, bool, bool]] = {
   11:     "N0": (False, False, False, False),
@@ -2311,7 +2333,7 @@ Liên kết nguồn: [`../mr/normalize.py`](../../mr/normalize.py)
   18:     "N3_no_unordered": (True, True, True, False),
   19: }
   20: VALID_NORM_PROFILES: tuple[str, ...] = tuple(NORM_PROFILE_FLAGS.keys())
-  21: 
+  21:
   22: _TIMESTAMP_KEYS: frozenset[str] = frozenset(
   23:     {"timestamps", "created_at", "updated_at", "submitted_at"}
   24: )
@@ -2323,32 +2345,32 @@ Liên kết nguồn: [`../mr/normalize.py`](../../mr/normalize.py)
   30: _UNORDERED_LIST_KEYS: frozenset[str] = frozenset({"unordered_tags", "dependents", "items"})
   31: _DRILL_KEYS: frozenset[str] = frozenset({"final_record", "final_order"})
   32: _NESTED_STRUCT_KEYS: frozenset[str] = frozenset({"personal_info"})
-  33: 
-  34: 
+  33:
+  34:
   35: class _IdCanonicalizer:
   36:     """Assigns deterministic sequential tags ('id_0', 'inv_0', ...) within one Obs."""
-  37: 
+  37:
   38:     def __init__(self) -> None:
   39:         self._id_map: dict[str, str] = {}
   40:         self._inv_map: dict[str, str] = {}
-  41: 
+  41:
   42:     def canonical_id(self, value: Any) -> Any:
-  43:         if value is None or value == "":
+  43:         if not isinstance(value, str) or value == "":
   44:             return value
-  45:         key = repr(value) if not isinstance(value, str) else f"s:{value}"
+  45:         key = f"s:{value}"
   46:         if key not in self._id_map:
   47:             self._id_map[key] = f"id_{len(self._id_map)}"
   48:         return self._id_map[key]
-  49: 
+  49:
   50:     def canonical_invoice(self, value: Any) -> Any:
-  51:         if value is None or value == "":
+  51:         if not isinstance(value, str) or value == "":
   52:             return value
-  53:         key = repr(value) if not isinstance(value, str) else f"s:{value}"
+  53:         key = f"s:{value}"
   54:         if key not in self._inv_map:
   55:             self._inv_map[key] = f"inv_{len(self._inv_map)}"
   56:         return self._inv_map[key]
-  57: 
-  58: 
+  57:
+  58:
   59: def _normalize_value(
   60:     value: Any,
   61:     flags: tuple[bool, bool, bool, bool],
@@ -2363,7 +2385,7 @@ Liên kết nguồn: [`../mr/normalize.py`](../../mr/normalize.py)
   70:                 continue
   71:             if use_tokens and key in _EPHEMERAL_KEYS:
   72:                 continue
-  73: 
+  73:
   74:             raw_child = value[key]
   75:             if use_ids and key in _ID_KEYS:
   76:                 if isinstance(raw_child, list):
@@ -2377,7 +2399,7 @@ Liên kết nguồn: [`../mr/normalize.py`](../../mr/normalize.py)
   84:                     norm_child = canon.canonical_invoice(raw_child)
   85:             else:
   86:                 norm_child = _normalize_value(raw_child, flags, canon, parent_key=key)
-  87: 
+  87:
   88:             if use_unordered and key in _UNORDERED_LIST_KEYS and isinstance(norm_child, list):
   89:                 norm_child = sorted(
   90:                     norm_child,
@@ -2385,13 +2407,13 @@ Liên kết nguồn: [`../mr/normalize.py`](../../mr/normalize.py)
   92:                 )
   93:             result[key] = norm_child
   94:         return result
-  95: 
+  95:
   96:     if isinstance(value, list):
   97:         return [_normalize_value(item, flags, canon, parent_key=parent_key) for item in value]
-  98: 
+  98:
   99:     return copy.deepcopy(value)
- 100: 
- 101: 
+ 100:
+ 101:
  102: def normalize_obs(obs: dict[str, Any], level: str = "N3") -> dict[str, Any]:
  103:     """Normalize an observation dictionary according to profile ``N0``..``N3`` or ``N3_no_*``."""
  104:     if level not in NORM_PROFILE_FLAGS:
@@ -2399,11 +2421,11 @@ Liên kết nguồn: [`../mr/normalize.py`](../../mr/normalize.py)
  106:     flags = NORM_PROFILE_FLAGS[level]
  107:     if not any(flags):
  108:         return copy.deepcopy(obs)
- 109: 
+ 109:
  110:     canon = _IdCanonicalizer()
  111:     return _normalize_value(obs, flags, canon)
- 112: 
- 113: 
+ 112:
+ 113:
  114: def classify_spurious_diff_components(diff_fields: Sequence[str]) -> set[str]:
  115:     """Map diff field names to the normalization component categories that trigger them."""
  116:     triggered: set[str] = set()
@@ -2418,40 +2440,51 @@ Liên kết nguồn: [`../mr/normalize.py`](../../mr/normalize.py)
  125:         elif field in _UNORDERED_LIST_KEYS:
  126:             triggered.add("unordered_lists")
  127:     return triggered
- 128: 
- 129: 
- 130: def _collect_struct_diffs(
- 131:     expected: dict[str, Any],
- 132:     actual: dict[str, Any],
- 133:     diffs: set[str],
- 134:     prefix: str = "",
- 135: ) -> None:
- 136:     """Collect differing keys, unwrapping record containers and dotting nested struct leaves."""
- 137:     all_keys = sorted(set(expected.keys()) | set(actual.keys()))
- 138:     for key in all_keys:
- 139:         label = f"{prefix}.{key}" if prefix else key
- 140:         if key not in expected or key not in actual:
- 141:             diffs.add(label)
- 142:             continue
- 143: 
- 144:         exp_val = expected[key]
- 145:         act_val = actual[key]
- 146:         if exp_val == act_val:
- 147:             continue
- 148: 
- 149:         if not prefix and key in _DRILL_KEYS and isinstance(exp_val, dict) and isinstance(act_val, dict):
- 150:             _collect_struct_diffs(exp_val, act_val, diffs, prefix="")
- 151:         elif key in _NESTED_STRUCT_KEYS and isinstance(exp_val, dict) and isinstance(act_val, dict):
- 152:             _collect_struct_diffs(exp_val, act_val, diffs, prefix=label)
- 153:         else:
- 154:             diffs.add(label)
- 155: 
- 156: 
- 157: def diff_normalized_obs(expected: dict[str, Any], actual: dict[str, Any]) -> list[str]:
- 158:     """Return sorted differing field paths, drilling into record containers and ``personal_info`` leaves."""
- 159:     diffs: set[str] = set()
- 160:     _collect_struct_diffs(expected, actual, diffs)
- 161:     return sorted(diffs)
+ 128:
+ 129:
+ 130: def json_values_equal(a: Any, b: Any) -> bool:
+ 131:     """Strict JSON equality distinguishing bool from int/float (True != 1, False != 0)."""
+ 132:     if isinstance(a, bool) != isinstance(b, bool):
+ 133:         return False
+ 134:     if isinstance(a, dict) and isinstance(b, dict):
+ 135:         return a.keys() == b.keys() and all(json_values_equal(a[k], b[k]) for k in a)
+ 136:     if isinstance(a, list) and isinstance(b, list):
+ 137:         return len(a) == len(b) and all(json_values_equal(x, y) for x, y in zip(a, b))
+ 138:     return a == b
+ 139:
+ 140:
+ 141: def _collect_struct_diffs(
+ 142:     expected: dict[str, Any],
+ 143:     actual: dict[str, Any],
+ 144:     diffs: set[str],
+ 145:     prefix: str = "",
+ 146: ) -> None:
+ 147:     """Collect differing keys, unwrapping record containers and dotting nested struct leaves."""
+ 148:     all_keys = sorted(set(expected.keys()) | set(actual.keys()))
+ 149:     for key in all_keys:
+ 150:         label = f"{prefix}.{key}" if prefix else key
+ 151:         if key not in expected or key not in actual:
+ 152:             diffs.add(label)
+ 153:             continue
+ 154:
+ 155:         exp_val = expected[key]
+ 156:         act_val = actual[key]
+ 157:         if json_values_equal(exp_val, act_val):
+ 158:             continue
+ 159:
+ 160:         if not prefix and key in _DRILL_KEYS and isinstance(exp_val, dict) and isinstance(act_val, dict):
+ 161:             _collect_struct_diffs(exp_val, act_val, diffs, prefix="")
+ 162:         elif key in _NESTED_STRUCT_KEYS and isinstance(exp_val, dict) and isinstance(act_val, dict):
+ 163:             _collect_struct_diffs(exp_val, act_val, diffs, prefix=label)
+ 164:         else:
+ 165:             diffs.add(label)
+ 166:
+ 167:
+ 168: def diff_normalized_obs(expected: dict[str, Any], actual: dict[str, Any]) -> list[str]:
+ 169:     """Return sorted differing field paths, drilling into record containers and ``personal_info`` leaves."""
+ 170:     diffs: set[str] = set()
+ 171:     _collect_struct_diffs(expected, actual, diffs)
+ 172:     return sorted(diffs)
 ```
 **Giải thích**
 
@@ -2483,43 +2516,149 @@ snapshot_persistent_state không chạy workflow và không tiêu thụ RNG nhi�
 
 ##### Trích mã nguồn mô-đun
 
-[sut/inspection.py L1–L13](../../sut/inspection.py#L1-L13)
+[sut/inspection.py L1–L119](../../sut/inspection.py#L1-L119)
 
 
 ```python
-   1: """Read-only snapshots of durable business state for authorization checks."""
-   2: from copy import deepcopy
-   3: from typing import Any
-   4: 
-   5: def snapshot_persistent_state(backend: Any) -> Any:
-   6:     """Capture all durable rows, including receipts, without consuming noise RNG."""
-   7:     connection = getattr(backend, "_conn", None)
-   8:     if connection is not None:
-   9:         return tuple(connection.iterdump())
-  10:     records = getattr(backend, "records", None)
-  11:     if callable(records):
-  12:         return deepcopy(records())
-  13:     raise TypeError(f"Unsupported persistent backend: {type(backend).__name__}")
+   1: """Read-only snapshots and referential/ledger invariants of durable backend state."""
+   2:
+   3: from __future__ import annotations
+   4:
+   5: import copy
+   6: from typing import Any
+   7:
+   8:
+   9: def snapshot_persistent_state(backend: Any) -> Any:
+  10:     """Capture all durable rows (including receipts) without consuming noise RNG."""
+  11:     connection = getattr(backend, "_conn", None)
+  12:     if connection is not None:
+  13:         return tuple(connection.iterdump())
+  14:     records = getattr(backend, "records", None)
+  15:     if callable(records):
+  16:         return copy.deepcopy(records())
+  17:     raise TypeError(f"Unsupported persistent backend: {type(backend).__name__}")
+  18:
+  19:
+  20: def check_persistent_invariants(
+  21:     workflow_id: str,
+  22:     backend: Any,
+  23:     obs: dict[str, Any],
+  24: ) -> list[str]:
+  25:     """Verify durable order-ledger/store invariants and observed IDs prior to N3 canonicalization."""
+  26:     diffs: set[str] = set()
+  27:
+  28:     if workflow_id == "B":
+  29:         conn = getattr(backend, "_conn", None)
+  30:         if conn is None:
+  31:             return []
+  32:         orders_rows = conn.execute(
+  33:             "SELECT order_id, op_id, owner, customer_id, warehouse_id, total_amount, confirmed, invoice_no "
+  34:             "FROM orders ORDER BY rowid ASC"
+  35:         ).fetchall()
+  36:         ledger_rows = conn.execute(
+  37:             "SELECT entry_id, op_id, order_id, owner, customer_id, warehouse_id, amount, status "
+  38:             "FROM ledger_entries ORDER BY rowid ASC"
+  39:         ).fetchall()
+  40:
+  41:         orders_by_id = {str(r["order_id"]): r for r in orders_rows}
+  42:         entry_ids = {str(r["entry_id"]) for r in ledger_rows}
+  43:         ledger_order_ids = {str(r["order_id"]) for r in ledger_rows}
+  44:
+  45:         for order in orders_rows:
+  46:             if not str(order["op_id"]):
+  47:                 diffs.add("sqlite_op_id_missing")
+  48:             if str(order["order_id"]) not in ledger_order_ids:
+  49:                 diffs.add("sqlite_order_missing_ledger")
+  50:
+  51:         for entry in ledger_rows:
+  52:             if not str(entry["op_id"]):
+  53:                 diffs.add("sqlite_op_id_missing")
+  54:             oid = str(entry["order_id"])
+  55:             if oid not in orders_by_id:
+  56:                 diffs.add("sqlite_ledger_order_fk")
+  57:                 continue
+  58:             order = orders_by_id[oid]
+  59:             if abs(float(entry["amount"]) - float(order["total_amount"])) > 1e-6:
+  60:                 diffs.add("sqlite_ledger_amount_mismatch")
+  61:             if str(entry["op_id"]) != str(order["op_id"]):
+  62:                 diffs.add("sqlite_op_id_mismatch")
+  63:             if (
+  64:                 str(entry["customer_id"]),
+  65:                 str(entry["warehouse_id"]),
+  66:                 str(entry["owner"]),
+  67:             ) != (
+  68:                 str(order["customer_id"]),
+  69:                 str(order["warehouse_id"]),
+  70:                 str(order["owner"]),
+  71:             ):
+  72:                 diffs.add("sqlite_ledger_party_mismatch")
+  73:             if bool(order["confirmed"]) and str(entry["status"]) != "CONFIRMED":
+  74:                 diffs.add("sqlite_ledger_status_mismatch")
+  75:
+  76:         # Referential ID verification BEFORE N3 collapses arbitrary strings to id_0/inv_0.
+  77:         obs_oid = obs.get("order_id", "")
+  78:         obs_inv = obs.get("invoice_no", "")
+  79:         if obs_oid is not None and obs_oid != "":
+  80:             if not isinstance(obs_oid, str) or obs_oid not in orders_by_id:
+  81:                 diffs.add("order_id_dangling")
+  82:             elif obs_inv is not None and obs_inv != "":
+  83:                 if not isinstance(obs_inv, str) or str(orders_by_id[obs_oid]["invoice_no"]) != obs_inv:
+  84:                     diffs.add("invoice_no_dangling")
+  85:         elif obs_inv is not None and obs_inv != "":
+  86:             if not isinstance(obs_inv, str) or not any(str(o["invoice_no"]) == obs_inv for o in orders_rows):
+  87:                 diffs.add("invoice_no_dangling")
+  88:
+  89:         obs_lids = obs.get("ledger_entry_ids", [])
+  90:         if not isinstance(obs_lids, list):
+  91:             diffs.add("ledger_entry_id_dangling")
+  92:         else:
+  93:             for eid in obs_lids:
+  94:                 if not isinstance(eid, str) or eid not in entry_ids:
+  95:                     diffs.add("ledger_entry_id_dangling")
+  96:
+  97:     elif workflow_id == "A":
+  98:         records_fn = getattr(backend, "records", None)
+  99:         if not callable(records_fn):
+ 100:             return []
+ 101:         records = records_fn()
+ 102:         rec_ids = {str(r["record_id"]) for r in records}
+ 103:         for rec in records:
+ 104:             if not str(rec.get("op_id", "")):
+ 105:                 diffs.add("store_op_id_missing")
+ 106:
+ 107:         obs_rid = obs.get("record_id", "")
+ 108:         if obs_rid is not None and obs_rid != "":
+ 109:             if not isinstance(obs_rid, str) or obs_rid not in rec_ids:
+ 110:                 diffs.add("record_id_dangling")
+ 111:         obs_sids = obs.get("submission_ids", [])
+ 112:         if not isinstance(obs_sids, list):
+ 113:             diffs.add("submission_id_dangling")
+ 114:         else:
+ 115:             for rid in obs_sids:
+ 116:                 if not isinstance(rid, str) or rid not in rec_ids:
+ 117:                     diffs.add("submission_id_dangling")
+ 118:
+ 119:     return sorted(diffs)
 ```
 
-#### File 10: `mr/relations.py` (995 dòng)
+#### File 10: `mr/relations.py` (1038 dòng)
 
 Liên kết nguồn: [`../mr/relations.py`](../../mr/relations.py)
 
 ##### Phần 10A — Factory, Hàm phụ trợ, `run_continuous`, `check_mr1`, `check_idempotence`, `check_mr2` 
 
-[Nguồn hiện hành mr/relations.py L1–L579](../../mr/relations.py#L1-L579)
+[Nguồn hiện hành mr/relations.py L1–L593](../../mr/relations.py#L1-L593)
 
 
 ```python
    1: """Metamorphic relations (MR1-MR5) and idempotence checkers for session resumption."""
-   2: 
+   2:
    3: from __future__ import annotations
-   4: 
+   4:
    5: from dataclasses import dataclass
    6: import json
    7: from typing import Any, Callable
-   8: 
+   8:
    9: from gen.cuts import (
   10:     execute_prefix_steps,
   11:     get_step_payload,
@@ -2527,19 +2666,19 @@ Liên kết nguồn: [`../mr/relations.py`](../../mr/relations.py)
   13:     steps_for_input,
   14:     total_steps_for_input,
   15: )
-  16: from mr.normalize import diff_normalized_obs, normalize_obs
+  16: from mr.normalize import diff_normalized_obs, json_values_equal, normalize_obs
   17: from sut.base import BoundaryFlags, WorkflowSUT
   18: from sut.clock import FakeClock
-  19: from sut.inspection import snapshot_persistent_state
-  20: 
+  19: from sut.inspection import check_persistent_invariants, snapshot_persistent_state
+  20:
   21: BackendFactory = Callable[[str, dict[str, Any], FakeClock], Any]
   22: SessionFactory = Callable[[str, Any, FakeClock, str, str, int], WorkflowSUT]
-  23: 
-  24: 
+  23:
+  24:
   25: @dataclass
   26: class CheckResult:
   27:     """Outcome of a single metamorphic relation, oracle, or idempotence check."""
-  28: 
+  28:
   29:     killed: int
   30:     mr_violated: str
   31:     diff_fields: list[str]
@@ -2551,40 +2690,40 @@ Liên kết nguồn: [`../mr/relations.py`](../../mr/relations.py)
   37:     executed_steps: int = 0
   38:     save_ops: int = 0
   39:     restore_ops: int = 0
-  40: 
+  40:
   41:     @property
   42:     def save_restore_ops(self) -> int:
   43:         return self.save_ops + self.restore_ops
-  44: 
-  45: 
+  44:
+  45:
   46: def _resolve_factories(
   47:     backend_factory: BackendFactory | None,
   48:     session_factory: SessionFactory | None,
   49: ) -> tuple[BackendFactory, SessionFactory]:
   50:     if backend_factory is None or session_factory is None:
   51:         import sut as sut_pkg
-  52: 
+  52:
   53:         if backend_factory is None:
   54:             backend_factory = sut_pkg.create_backend
   55:         if session_factory is None:
   56:             session_factory = sut_pkg.create_session
   57:     return backend_factory, session_factory
-  58: 
-  59: 
+  58:
+  59:
   60: def _make_clock(clock_seed: int = 0) -> FakeClock:
   61:     clock = FakeClock()
   62:     if clock_seed:
   63:         clock.advance(clock_seed % 86400)
   64:     return clock
-  65: 
-  66: 
+  65:
+  66:
   67: def _close_backend(backend: Any) -> None:
   68:     """Close backend connections (e.g., SQLiteLedger) deterministically if supported."""
   69:     close_fn = getattr(backend, "close", None)
   70:     if callable(close_fn):
   71:         close_fn()
-  72: 
-  73: 
+  72:
+  73:
   74: def _run_remaining_steps_counted(
   75:     sut_post: WorkflowSUT,
   76:     input_data: dict[str, Any],
@@ -2602,8 +2741,8 @@ Liên kết nguồn: [`../mr/relations.py`](../../mr/relations.py)
   88:         sut_post.run_step(next_step, payload)
   89:         count += 1
   90:     return (None, count)
-  91: 
-  92: 
+  91:
+  92:
   93: def _run_remaining_steps(
   94:     sut_post: WorkflowSUT,
   95:     input_data: dict[str, Any],
@@ -2612,8 +2751,8 @@ Liên kết nguồn: [`../mr/relations.py`](../../mr/relations.py)
   98:     """Execute ``remaining`` steps via ``sut_post.get_next_step()``. Return error string or None."""
   99:     err, _ = _run_remaining_steps_counted(sut_post, input_data, remaining)
  100:     return err
- 101: 
- 102: 
+ 101:
+ 102:
  103: def _compare_snapshots_idempotence(
  104:     snap1: dict[str, Any],
  105:     snap2: dict[str, Any],
@@ -2625,12 +2764,12 @@ Liên kết nguồn: [`../mr/relations.py`](../../mr/relations.py)
  111:     if any(comp in norm1 or comp in norm2 for comp in components):
  112:         diffs: list[str] = []
  113:         for comp in components:
- 114:             if norm1.get(comp) != norm2.get(comp):
+ 114:             if not json_values_equal(norm1.get(comp), norm2.get(comp)):
  115:                 diffs.append(f"idempotence_{comp}")
  116:         return diffs
  117:     return [f"idempotence_{field}" for field in diff_normalized_obs(norm1, norm2)]
- 118: 
- 119: 
+ 118:
+ 119:
  120: def run_continuous(
  121:     workflow_id: str,
  122:     input_data: dict[str, Any],
@@ -2660,8 +2799,8 @@ Liên kết nguồn: [`../mr/relations.py`](../../mr/relations.py)
  146:         return sut.observe(), len(steps)
  147:     finally:
  148:         _close_backend(backend)
- 149: 
- 150: 
+ 149:
+ 150:
  151: def check_mr1(
  152:     workflow_id: str,
  153:     input_data: dict[str, Any],
@@ -2681,7 +2820,7 @@ Liên kết nguồn: [`../mr/relations.py`](../../mr/relations.py)
  167:         backend_factory=bf,
  168:         session_factory=sf,
  169:     )
- 170: 
+ 170:
  171:     clock = _make_clock(clock_seed)
  172:     backend = bf(workflow_id, input_data, clock)
  173:     try:
@@ -2703,7 +2842,7 @@ Liên kết nguồn: [`../mr/relations.py`](../../mr/relations.py)
  189:         bk_bytes = WorkflowSUT.serialized_size_bytes(snap)
  190:         save_all_bytes = WorkflowSUT.serialized_size_bytes(full_dump)
  191:         structural_bytes = WorkflowSUT.serialized_size_bytes(structural_dump)
- 192: 
+ 192:
  193:         sut_post = sf(
  194:             workflow_id,
  195:             backend,
@@ -2728,7 +2867,7 @@ Liên kết nguồn: [`../mr/relations.py`](../../mr/relations.py)
  214:                 save_ops=save_ops,
  215:                 restore_ops=restore_ops,
  216:             )
- 217: 
+ 217:
  218:         step_err, rem_steps = _run_remaining_steps_counted(sut_post, input_data, m - j)
  219:         exec_steps += rem_steps
  220:         if step_err is not None:
@@ -2745,352 +2884,366 @@ Liên kết nguồn: [`../mr/relations.py`](../../mr/relations.py)
  231:                 save_ops=save_ops,
  232:                 restore_ops=restore_ops,
  233:             )
- 234:         sut_post.finalize_resumed_session()
- 235: 
- 236:         norm_w = normalize_obs(obs_w, norm_level)
- 237:         norm_post = normalize_obs(sut_post.observe(), norm_level)
- 238:         diffs = diff_normalized_obs(norm_w, norm_post)
- 239:         if diffs:
- 240:             return CheckResult(
- 241:                 killed=1,
- 242:                 mr_violated="MR1",
- 243:                 diff_fields=diffs,
- 244:                 bk_bytes=bk_bytes,
- 245:                 save_all_bytes=save_all_bytes,
- 246:                 structural_bytes=structural_bytes,
- 247:                 details=f"MR1 mismatch at cut_k={cut_k}: {diffs}",
- 248:                 workflow_executions=wf_execs,
- 249:                 executed_steps=exec_steps,
- 250:                 save_ops=save_ops,
- 251:                 restore_ops=restore_ops,
- 252:             )
- 253:         return CheckResult(
- 254:             killed=0,
- 255:             mr_violated="",
- 256:             diff_fields=[],
- 257:             bk_bytes=bk_bytes,
- 258:             save_all_bytes=save_all_bytes,
- 259:             structural_bytes=structural_bytes,
- 260:             details=f"MR1 passed at cut_k={cut_k}",
- 261:             workflow_executions=wf_execs,
- 262:             executed_steps=exec_steps,
- 263:             save_ops=save_ops,
- 264:             restore_ops=restore_ops,
- 265:         )
- 266:     finally:
- 267:         _close_backend(backend)
- 268: 
- 269: 
- 270: def check_idempotence(
- 271:     workflow_id: str,
- 272:     input_data: dict[str, Any],
- 273:     cut_k: int,
- 274:     norm_level: str = "N3",
- 275:     clock_seed: int = 0,
- 276:     backend_factory: BackendFactory | None = None,
- 277:     session_factory: SessionFactory | None = None,
- 278: ) -> CheckResult:
- 279:     """Lemma check: Save(Restore(Save(k))) preserves (I, D, P, R) and final Obs == W(x)."""
- 280:     bf, sf = _resolve_factories(backend_factory, session_factory)
- 281:     obs_w, m = run_continuous(
- 282:         workflow_id,
- 283:         input_data,
- 284:         clock_seed=clock_seed,
- 285:         backend_factory=bf,
- 286:         session_factory=sf,
- 287:     )
- 288: 
- 289:     clock = _make_clock(clock_seed)
- 290:     backend = bf(workflow_id, input_data, clock)
- 291:     try:
- 292:         user_id = input_data["user_id"]
- 293:         device_id = input_data["device_id"]
- 294: 
- 295:         sut_pre = sf(workflow_id, backend, clock, user_id, device_id, 0)
- 296:         j = execute_prefix_steps(sut_pre, input_data, cut_k)
- 297:         wf_execs = 2
- 298:         exec_steps = m + j
- 299:         s1 = sut_pre.save(cut_k)
- 300:         save_ops = 1
- 301:         restore_ops = 0
- 302:         bk_bytes = WorkflowSUT.serialized_size_bytes(s1)
- 303:         save_all_bytes = WorkflowSUT.serialized_size_bytes(sut_pre.save_all())
- 304:         structural_bytes = WorkflowSUT.serialized_size_bytes(sut_pre.save_all_structural())
- 305: 
- 306:         sut_r1 = sf(workflow_id, backend, clock, user_id, device_id, 1)
- 307:         restore_ops += 1
- 308:         if not sut_r1.restore(s1, user_id, device_id):
- 309:             return CheckResult(
- 310:                 killed=1,
- 311:                 mr_violated="IDEMPOTENCE",
- 312:                 diff_fields=["restore_rejected"],
- 313:                 bk_bytes=bk_bytes,
- 314:                 save_all_bytes=save_all_bytes,
- 315:                 structural_bytes=structural_bytes,
- 316:                 details=f"r1 restore rejected at cut_k={cut_k}",
- 317:                 workflow_executions=wf_execs,
- 318:                 executed_steps=exec_steps,
- 319:                 save_ops=save_ops,
- 320:                 restore_ops=restore_ops,
- 321:             )
- 322:         s2 = sut_r1.save(cut_k)
- 323:         save_ops += 1
- 324: 
- 325:         sut_r2 = sf(workflow_id, backend, clock, user_id, device_id, 2)
- 326:         restore_ops += 1
- 327:         if not sut_r2.restore(s2, user_id, device_id):
- 328:             return CheckResult(
- 329:                 killed=1,
- 330:                 mr_violated="IDEMPOTENCE",
- 331:                 diff_fields=["restore_rejected"],
- 332:                 bk_bytes=bk_bytes,
- 333:                 save_all_bytes=save_all_bytes,
- 334:                 structural_bytes=structural_bytes,
- 335:                 details=f"r2 restore rejected at cut_k={cut_k}",
- 336:                 workflow_executions=wf_execs,
- 337:                 executed_steps=exec_steps,
- 338:                 save_ops=save_ops,
- 339:                 restore_ops=restore_ops,
- 340:             )
- 341: 
- 342:         s3 = sut_r2.save(cut_k)
- 343:         save_ops += 1
- 344:         step_err, rem_steps = _run_remaining_steps_counted(sut_r2, input_data, m - j)
- 345:         exec_steps += rem_steps
- 346:         if step_err is not None:
- 347:             return CheckResult(
- 348:                 killed=1,
- 349:                 mr_violated="IDEMPOTENCE",
- 350:                 diff_fields=["invalid_next_step"],
- 351:                 bk_bytes=bk_bytes,
- 352:                 save_all_bytes=save_all_bytes,
- 353:                 structural_bytes=structural_bytes,
- 354:                 details=step_err,
- 355:                 workflow_executions=wf_execs,
- 356:                 executed_steps=exec_steps,
- 357:                 save_ops=save_ops,
- 358:                 restore_ops=restore_ops,
- 359:             )
- 360:         sut_r2.finalize_resumed_session()
- 361: 
- 362:         snap_diffs = sorted(set(_compare_snapshots_idempotence(s1, s2, norm_level) + _compare_snapshots_idempotence(s2, s3, norm_level)))
- 363:         norm_w = normalize_obs(obs_w, norm_level)
- 364:         norm_r2 = normalize_obs(sut_r2.observe(), norm_level)
- 365:         obs_diffs = diff_normalized_obs(norm_w, norm_r2)
- 366:         all_diffs = sorted(set(snap_diffs + obs_diffs))
- 367: 
- 368:         if all_diffs:
- 369:             return CheckResult(
- 370:                 killed=1,
- 371:                 mr_violated="IDEMPOTENCE",
- 372:                 diff_fields=all_diffs,
- 373:                 bk_bytes=bk_bytes,
- 374:                 save_all_bytes=save_all_bytes,
- 375:                 structural_bytes=structural_bytes,
- 376:                 details=f"Idempotence failed at cut_k={cut_k}: {all_diffs}",
- 377:                 workflow_executions=wf_execs,
- 378:                 executed_steps=exec_steps,
- 379:                 save_ops=save_ops,
- 380:                 restore_ops=restore_ops,
- 381:             )
- 382:         return CheckResult(
- 383:             killed=0,
- 384:             mr_violated="",
- 385:             diff_fields=[],
- 386:             bk_bytes=bk_bytes,
- 387:             save_all_bytes=save_all_bytes,
- 388:             structural_bytes=structural_bytes,
- 389:             details=f"Idempotence passed at cut_k={cut_k}",
- 390:             workflow_executions=wf_execs,
- 391:             executed_steps=exec_steps,
- 392:             save_ops=save_ops,
- 393:             restore_ops=restore_ops,
- 394:         )
- 395:     finally:
- 396:         _close_backend(backend)
- 397: 
- 398: 
- 399: def check_mr2(
- 400:     workflow_id: str,
- 401:     input_data: dict[str, Any],
- 402:     cut_chain: list[int],
- 403:     flags: BoundaryFlags = (True, True, True, True),
- 404:     norm_level: str = "N3",
- 405:     clock_seed: int = 0,
- 406:     backend_factory: BackendFactory | None = None,
- 407:     session_factory: SessionFactory | None = None,
- 408: ) -> CheckResult:
- 409:     """MR2: Repeated sequential pause-save-restore across ``cut_chain`` (including 0-cut base case) preserves Obs."""
- 410:     bf, sf = _resolve_factories(backend_factory, session_factory)
- 411:     if not cut_chain:
- 412:         obs_w, m_w = run_continuous(
- 413:             workflow_id,
- 414:             input_data,
- 415:             clock_seed=clock_seed,
- 416:             backend_factory=bf,
- 417:             session_factory=sf,
- 418:         )
- 419:         obs_0, m_0 = run_continuous(
- 420:             workflow_id,
- 421:             input_data,
- 422:             clock_seed=clock_seed,
- 423:             backend_factory=bf,
- 424:             session_factory=sf,
- 425:         )
- 426:         diffs = diff_normalized_obs(
- 427:             normalize_obs(obs_w, norm_level),
- 428:             normalize_obs(obs_0, norm_level),
+ 234:         term_diffs = ["workflow_not_terminated"] if sut_post.get_next_step() is not None else []
+ 235:         sut_post.finalize_resumed_session()
+ 236:
+ 237:         obs_post = sut_post.observe()
+ 238:         inv_diffs = check_persistent_invariants(workflow_id, backend, obs_post)
+ 239:         norm_w = normalize_obs(obs_w, norm_level)
+ 240:         norm_post = normalize_obs(obs_post, norm_level)
+ 241:         diffs = sorted(set(diff_normalized_obs(norm_w, norm_post) + inv_diffs + term_diffs))
+ 242:         if diffs:
+ 243:             return CheckResult(
+ 244:                 killed=1,
+ 245:                 mr_violated="MR1",
+ 246:                 diff_fields=diffs,
+ 247:                 bk_bytes=bk_bytes,
+ 248:                 save_all_bytes=save_all_bytes,
+ 249:                 structural_bytes=structural_bytes,
+ 250:                 details=f"MR1 mismatch at cut_k={cut_k}: {diffs}",
+ 251:                 workflow_executions=wf_execs,
+ 252:                 executed_steps=exec_steps,
+ 253:                 save_ops=save_ops,
+ 254:                 restore_ops=restore_ops,
+ 255:             )
+ 256:         return CheckResult(
+ 257:             killed=0,
+ 258:             mr_violated="",
+ 259:             diff_fields=[],
+ 260:             bk_bytes=bk_bytes,
+ 261:             save_all_bytes=save_all_bytes,
+ 262:             structural_bytes=structural_bytes,
+ 263:             details=f"MR1 passed at cut_k={cut_k}",
+ 264:             workflow_executions=wf_execs,
+ 265:             executed_steps=exec_steps,
+ 266:             save_ops=save_ops,
+ 267:             restore_ops=restore_ops,
+ 268:         )
+ 269:     finally:
+ 270:         _close_backend(backend)
+ 271:
+ 272:
+ 273: def check_idempotence(
+ 274:     workflow_id: str,
+ 275:     input_data: dict[str, Any],
+ 276:     cut_k: int,
+ 277:     norm_level: str = "N3",
+ 278:     clock_seed: int = 0,
+ 279:     backend_factory: BackendFactory | None = None,
+ 280:     session_factory: SessionFactory | None = None,
+ 281: ) -> CheckResult:
+ 282:     """Lemma check: Save(Restore(Save(k))) preserves (I, D, P, R) and final Obs == W(x)."""
+ 283:     bf, sf = _resolve_factories(backend_factory, session_factory)
+ 284:     obs_w, m = run_continuous(
+ 285:         workflow_id,
+ 286:         input_data,
+ 287:         clock_seed=clock_seed,
+ 288:         backend_factory=bf,
+ 289:         session_factory=sf,
+ 290:     )
+ 291:
+ 292:     clock = _make_clock(clock_seed)
+ 293:     backend = bf(workflow_id, input_data, clock)
+ 294:     try:
+ 295:         user_id = input_data["user_id"]
+ 296:         device_id = input_data["device_id"]
+ 297:
+ 298:         sut_pre = sf(workflow_id, backend, clock, user_id, device_id, 0)
+ 299:         j = execute_prefix_steps(sut_pre, input_data, cut_k)
+ 300:         wf_execs = 2
+ 301:         exec_steps = m + j
+ 302:         s1 = sut_pre.save(cut_k)
+ 303:         save_ops = 1
+ 304:         restore_ops = 0
+ 305:         bk_bytes = WorkflowSUT.serialized_size_bytes(s1)
+ 306:         save_all_bytes = WorkflowSUT.serialized_size_bytes(sut_pre.save_all())
+ 307:         structural_bytes = WorkflowSUT.serialized_size_bytes(sut_pre.save_all_structural())
+ 308:
+ 309:         sut_r1 = sf(workflow_id, backend, clock, user_id, device_id, 1)
+ 310:         restore_ops += 1
+ 311:         if not sut_r1.restore(s1, user_id, device_id):
+ 312:             return CheckResult(
+ 313:                 killed=1,
+ 314:                 mr_violated="IDEMPOTENCE",
+ 315:                 diff_fields=["restore_rejected"],
+ 316:                 bk_bytes=bk_bytes,
+ 317:                 save_all_bytes=save_all_bytes,
+ 318:                 structural_bytes=structural_bytes,
+ 319:                 details=f"r1 restore rejected at cut_k={cut_k}",
+ 320:                 workflow_executions=wf_execs,
+ 321:                 executed_steps=exec_steps,
+ 322:                 save_ops=save_ops,
+ 323:                 restore_ops=restore_ops,
+ 324:             )
+ 325:         s2 = sut_r1.save(cut_k)
+ 326:         save_ops += 1
+ 327:
+ 328:         sut_r2 = sf(workflow_id, backend, clock, user_id, device_id, 2)
+ 329:         restore_ops += 1
+ 330:         if not sut_r2.restore(s2, user_id, device_id):
+ 331:             return CheckResult(
+ 332:                 killed=1,
+ 333:                 mr_violated="IDEMPOTENCE",
+ 334:                 diff_fields=["restore_rejected"],
+ 335:                 bk_bytes=bk_bytes,
+ 336:                 save_all_bytes=save_all_bytes,
+ 337:                 structural_bytes=structural_bytes,
+ 338:                 details=f"r2 restore rejected at cut_k={cut_k}",
+ 339:                 workflow_executions=wf_execs,
+ 340:                 executed_steps=exec_steps,
+ 341:                 save_ops=save_ops,
+ 342:                 restore_ops=restore_ops,
+ 343:             )
+ 344:
+ 345:         s3 = sut_r2.save(cut_k)
+ 346:         save_ops += 1
+ 347:         step_err, rem_steps = _run_remaining_steps_counted(sut_r2, input_data, m - j)
+ 348:         exec_steps += rem_steps
+ 349:         if step_err is not None:
+ 350:             return CheckResult(
+ 351:                 killed=1,
+ 352:                 mr_violated="IDEMPOTENCE",
+ 353:                 diff_fields=["invalid_next_step"],
+ 354:                 bk_bytes=bk_bytes,
+ 355:                 save_all_bytes=save_all_bytes,
+ 356:                 structural_bytes=structural_bytes,
+ 357:                 details=step_err,
+ 358:                 workflow_executions=wf_execs,
+ 359:                 executed_steps=exec_steps,
+ 360:                 save_ops=save_ops,
+ 361:                 restore_ops=restore_ops,
+ 362:             )
+ 363:         term_diffs = ["workflow_not_terminated"] if sut_r2.get_next_step() is not None else []
+ 364:         sut_r2.finalize_resumed_session()
+ 365:
+ 366:         snap_diffs = sorted(
+ 367:             set(
+ 368:                 _compare_snapshots_idempotence(s1, s2, norm_level)
+ 369:                 + _compare_snapshots_idempotence(s2, s3, norm_level)
+ 370:             )
+ 371:         )
+ 372:         obs_r2 = sut_r2.observe()
+ 373:         inv_diffs = check_persistent_invariants(workflow_id, backend, obs_r2)
+ 374:         norm_w = normalize_obs(obs_w, norm_level)
+ 375:         norm_r2 = normalize_obs(obs_r2, norm_level)
+ 376:         obs_diffs = diff_normalized_obs(norm_w, norm_r2)
+ 377:         all_diffs = sorted(set(snap_diffs + obs_diffs + inv_diffs + term_diffs))
+ 378:
+ 379:         if all_diffs:
+ 380:             return CheckResult(
+ 381:                 killed=1,
+ 382:                 mr_violated="IDEMPOTENCE",
+ 383:                 diff_fields=all_diffs,
+ 384:                 bk_bytes=bk_bytes,
+ 385:                 save_all_bytes=save_all_bytes,
+ 386:                 structural_bytes=structural_bytes,
+ 387:                 details=f"Idempotence failed at cut_k={cut_k}: {all_diffs}",
+ 388:                 workflow_executions=wf_execs,
+ 389:                 executed_steps=exec_steps,
+ 390:                 save_ops=save_ops,
+ 391:                 restore_ops=restore_ops,
+ 392:             )
+ 393:         return CheckResult(
+ 394:             killed=0,
+ 395:             mr_violated="",
+ 396:             diff_fields=[],
+ 397:             bk_bytes=bk_bytes,
+ 398:             save_all_bytes=save_all_bytes,
+ 399:             structural_bytes=structural_bytes,
+ 400:             details=f"Idempotence passed at cut_k={cut_k}",
+ 401:             workflow_executions=wf_execs,
+ 402:             executed_steps=exec_steps,
+ 403:             save_ops=save_ops,
+ 404:             restore_ops=restore_ops,
+ 405:         )
+ 406:     finally:
+ 407:         _close_backend(backend)
+ 408:
+ 409:
+ 410: def check_mr2(
+ 411:     workflow_id: str,
+ 412:     input_data: dict[str, Any],
+ 413:     cut_chain: list[int],
+ 414:     flags: BoundaryFlags = (True, True, True, True),
+ 415:     norm_level: str = "N3",
+ 416:     clock_seed: int = 0,
+ 417:     backend_factory: BackendFactory | None = None,
+ 418:     session_factory: SessionFactory | None = None,
+ 419: ) -> CheckResult:
+ 420:     """MR2: Repeated sequential pause-save-restore across ``cut_chain`` (including 0-cut base case) preserves Obs."""
+ 421:     bf, sf = _resolve_factories(backend_factory, session_factory)
+ 422:     if not cut_chain:
+ 423:         obs_w, m_w = run_continuous(
+ 424:             workflow_id,
+ 425:             input_data,
+ 426:             clock_seed=clock_seed,
+ 427:             backend_factory=bf,
+ 428:             session_factory=sf,
  429:         )
- 430:         return CheckResult(
- 431:             killed=1 if diffs else 0,
- 432:             mr_violated="MR2" if diffs else "",
- 433:             diff_fields=diffs,
- 434:             bk_bytes=0,
- 435:             save_all_bytes=0,
- 436:             structural_bytes=0,
- 437:             details="MR2 0-interruption base case",
- 438:             workflow_executions=2,
- 439:             executed_steps=m_w + m_0,
- 440:             save_ops=0,
- 441:             restore_ops=0,
- 442:         )
- 443: 
- 444:     if cut_chain != sorted(cut_chain):
- 445:         raise ValueError(f"cut_chain must be sorted non-decreasing, got {cut_chain!r}")
- 446: 
- 447:     valid_cut_set = {cp.cut_k for cp in get_valid_cuts(workflow_id, input_data)}
- 448:     invalid_cuts = [k for k in cut_chain if k not in valid_cut_set]
- 449:     if invalid_cuts:
- 450:         raise ValueError(
- 451:             f"Invalid cut(s) {invalid_cuts!r} in cut_chain={cut_chain!r} for workflow={workflow_id!r}; "
- 452:             f"valid={sorted(valid_cut_set)}"
+ 430:         obs_0, m_0 = run_continuous(
+ 431:             workflow_id,
+ 432:             input_data,
+ 433:             clock_seed=clock_seed,
+ 434:             backend_factory=bf,
+ 435:             session_factory=sf,
+ 436:         )
+ 437:         diffs = diff_normalized_obs(
+ 438:             normalize_obs(obs_w, norm_level),
+ 439:             normalize_obs(obs_0, norm_level),
+ 440:         )
+ 441:         return CheckResult(
+ 442:             killed=1 if diffs else 0,
+ 443:             mr_violated="MR2" if diffs else "",
+ 444:             diff_fields=diffs,
+ 445:             bk_bytes=0,
+ 446:             save_all_bytes=0,
+ 447:             structural_bytes=0,
+ 448:             details="MR2 0-interruption base case",
+ 449:             workflow_executions=2,
+ 450:             executed_steps=m_w + m_0,
+ 451:             save_ops=0,
+ 452:             restore_ops=0,
  453:         )
- 454: 
- 455:     obs_w, m = run_continuous(
- 456:         workflow_id,
- 457:         input_data,
- 458:         clock_seed=clock_seed,
- 459:         backend_factory=bf,
- 460:         session_factory=sf,
- 461:     )
- 462: 
- 463:     clock = _make_clock(clock_seed)
- 464:     backend = bf(workflow_id, input_data, clock)
- 465:     try:
- 466:         user_id = input_data["user_id"]
- 467:         device_id = input_data["device_id"]
- 468:         valid_steps = steps_for_input(workflow_id, input_data)
- 469: 
- 470:         sut_curr = sf(workflow_id, backend, clock, user_id, device_id, 0)
- 471:         executed_count = 0
- 472:         wf_execs = 2
- 473:         exec_steps = m
- 474:         save_ops = 0
- 475:         restore_ops = 0
- 476:         bk_bytes = 0
- 477:         save_all_bytes = 0
- 478:         structural_bytes = 0
- 479: 
- 480:         for idx, cut_k in enumerate(cut_chain):
- 481:             target_j = len([s for s in valid_steps if s <= cut_k])
- 482:             delta = target_j - executed_count
- 483:             if idx == 0:
- 484:                 executed_count = execute_prefix_steps(sut_curr, input_data, cut_k)
- 485:                 exec_steps += executed_count
- 486:             else:
- 487:                 step_err, step_cnt = _run_remaining_steps_counted(sut_curr, input_data, delta)
- 488:                 exec_steps += step_cnt
- 489:                 if step_err is not None:
- 490:                     return CheckResult(
- 491:                         killed=1,
- 492:                         mr_violated="MR2",
- 493:                         diff_fields=["invalid_next_step"],
- 494:                         bk_bytes=bk_bytes,
- 495:                         save_all_bytes=save_all_bytes,
- 496:                         structural_bytes=structural_bytes,
- 497:                         details=step_err,
- 498:                         workflow_executions=wf_execs,
- 499:                         executed_steps=exec_steps,
- 500:                         save_ops=save_ops,
- 501:                         restore_ops=restore_ops,
- 502:                     )
- 503:                 executed_count = target_j
- 504: 
- 505:             snap = sut_curr.save(cut_k, flags)
- 506:             save_ops += 1
- 507:             bk_bytes = WorkflowSUT.serialized_size_bytes(snap)
- 508:             save_all_bytes = WorkflowSUT.serialized_size_bytes(sut_curr.save_all())
- 509:             structural_bytes = WorkflowSUT.serialized_size_bytes(sut_curr.save_all_structural())
- 510: 
- 511:             sut_next = sf(workflow_id, backend, clock, user_id, device_id, idx + 1)
- 512:             restore_ops += 1
- 513:             if not sut_next.restore(snap, user_id, device_id):
- 514:                 return CheckResult(
- 515:                     killed=1,
- 516:                     mr_violated="MR2",
- 517:                     diff_fields=["restore_rejected"],
- 518:                     bk_bytes=bk_bytes,
- 519:                     save_all_bytes=save_all_bytes,
- 520:                     structural_bytes=structural_bytes,
- 521:                     details=f"MR2 restore rejected at cut_k={cut_k} (chain index {idx})",
- 522:                     workflow_executions=wf_execs,
- 523:                     executed_steps=exec_steps,
- 524:                     save_ops=save_ops,
- 525:                     restore_ops=restore_ops,
- 526:                 )
- 527:             sut_curr = sut_next
- 528: 
- 529:         step_err, rem_steps = _run_remaining_steps_counted(sut_curr, input_data, m - executed_count)
- 530:         exec_steps += rem_steps
- 531:         if step_err is not None:
- 532:             return CheckResult(
- 533:                 killed=1,
- 534:                 mr_violated="MR2",
- 535:                 diff_fields=["invalid_next_step"],
- 536:                 bk_bytes=bk_bytes,
- 537:                 save_all_bytes=save_all_bytes,
- 538:                 structural_bytes=structural_bytes,
- 539:                 details=step_err,
- 540:                 workflow_executions=wf_execs,
- 541:                 executed_steps=exec_steps,
- 542:                 save_ops=save_ops,
- 543:                 restore_ops=restore_ops,
- 544:             )
- 545:         sut_curr.finalize_resumed_session()
- 546: 
- 547:         norm_w = normalize_obs(obs_w, norm_level)
- 548:         norm_post = normalize_obs(sut_curr.observe(), norm_level)
- 549:         diffs = diff_normalized_obs(norm_w, norm_post)
- 550:         if diffs:
- 551:             return CheckResult(
- 552:                 killed=1,
- 553:                 mr_violated="MR2",
- 554:                 diff_fields=diffs,
- 555:                 bk_bytes=bk_bytes,
- 556:                 save_all_bytes=save_all_bytes,
- 557:                 structural_bytes=structural_bytes,
- 558:                 details=f"MR2 mismatch on cut_chain={cut_chain}: {diffs}",
- 559:                 workflow_executions=wf_execs,
- 560:                 executed_steps=exec_steps,
- 561:                 save_ops=save_ops,
- 562:                 restore_ops=restore_ops,
- 563:             )
- 564:         return CheckResult(
- 565:             killed=0,
- 566:             mr_violated="",
- 567:             diff_fields=[],
- 568:             bk_bytes=bk_bytes,
- 569:             save_all_bytes=save_all_bytes,
- 570:             structural_bytes=structural_bytes,
- 571:             details=f"MR2 passed on cut_chain={cut_chain}",
- 572:             workflow_executions=wf_execs,
- 573:             executed_steps=exec_steps,
- 574:             save_ops=save_ops,
- 575:             restore_ops=restore_ops,
- 576:         )
- 577:     finally:
- 578:         _close_backend(backend)
- 579: 
+ 454:
+ 455:     if cut_chain != sorted(cut_chain):
+ 456:         raise ValueError(f"cut_chain must be sorted non-decreasing, got {cut_chain!r}")
+ 457:
+ 458:     valid_cut_set = {cp.cut_k for cp in get_valid_cuts(workflow_id, input_data)}
+ 459:     invalid_cuts = [k for k in cut_chain if k not in valid_cut_set]
+ 460:     if invalid_cuts:
+ 461:         raise ValueError(
+ 462:             f"Invalid cut(s) {invalid_cuts!r} in cut_chain={cut_chain!r} for workflow={workflow_id!r}; "
+ 463:             f"valid={sorted(valid_cut_set)}"
+ 464:         )
+ 465:
+ 466:     obs_w, m = run_continuous(
+ 467:         workflow_id,
+ 468:         input_data,
+ 469:         clock_seed=clock_seed,
+ 470:         backend_factory=bf,
+ 471:         session_factory=sf,
+ 472:     )
+ 473:
+ 474:     clock = _make_clock(clock_seed)
+ 475:     backend = bf(workflow_id, input_data, clock)
+ 476:     try:
+ 477:         user_id = input_data["user_id"]
+ 478:         device_id = input_data["device_id"]
+ 479:         valid_steps = steps_for_input(workflow_id, input_data)
+ 480:
+ 481:         sut_curr = sf(workflow_id, backend, clock, user_id, device_id, 0)
+ 482:         executed_count = 0
+ 483:         wf_execs = 2
+ 484:         exec_steps = m
+ 485:         save_ops = 0
+ 486:         restore_ops = 0
+ 487:         bk_bytes = 0
+ 488:         save_all_bytes = 0
+ 489:         structural_bytes = 0
+ 490:
+ 491:         for idx, cut_k in enumerate(cut_chain):
+ 492:             target_j = len([s for s in valid_steps if s <= cut_k])
+ 493:             delta = target_j - executed_count
+ 494:             if idx == 0:
+ 495:                 executed_count = execute_prefix_steps(sut_curr, input_data, cut_k)
+ 496:                 exec_steps += executed_count
+ 497:             else:
+ 498:                 step_err, step_cnt = _run_remaining_steps_counted(sut_curr, input_data, delta)
+ 499:                 exec_steps += step_cnt
+ 500:                 if step_err is not None:
+ 501:                     return CheckResult(
+ 502:                         killed=1,
+ 503:                         mr_violated="MR2",
+ 504:                         diff_fields=["invalid_next_step"],
+ 505:                         bk_bytes=bk_bytes,
+ 506:                         save_all_bytes=save_all_bytes,
+ 507:                         structural_bytes=structural_bytes,
+ 508:                         details=step_err,
+ 509:                         workflow_executions=wf_execs,
+ 510:                         executed_steps=exec_steps,
+ 511:                         save_ops=save_ops,
+ 512:                         restore_ops=restore_ops,
+ 513:                     )
+ 514:                 executed_count = target_j
+ 515:
+ 516:             snap = sut_curr.save(cut_k, flags)
+ 517:             save_ops += 1
+ 518:             bk_bytes = WorkflowSUT.serialized_size_bytes(snap)
+ 519:             save_all_bytes = WorkflowSUT.serialized_size_bytes(sut_curr.save_all())
+ 520:             structural_bytes = WorkflowSUT.serialized_size_bytes(sut_curr.save_all_structural())
+ 521:
+ 522:             sut_next = sf(workflow_id, backend, clock, user_id, device_id, idx + 1)
+ 523:             restore_ops += 1
+ 524:             if not sut_next.restore(snap, user_id, device_id):
+ 525:                 return CheckResult(
+ 526:                     killed=1,
+ 527:                     mr_violated="MR2",
+ 528:                     diff_fields=["restore_rejected"],
+ 529:                     bk_bytes=bk_bytes,
+ 530:                     save_all_bytes=save_all_bytes,
+ 531:                     structural_bytes=structural_bytes,
+ 532:                     details=f"MR2 restore rejected at cut_k={cut_k} (chain index {idx})",
+ 533:                     workflow_executions=wf_execs,
+ 534:                     executed_steps=exec_steps,
+ 535:                     save_ops=save_ops,
+ 536:                     restore_ops=restore_ops,
+ 537:                 )
+ 538:             sut_curr = sut_next
+ 539:
+ 540:         step_err, rem_steps = _run_remaining_steps_counted(sut_curr, input_data, m - executed_count)
+ 541:         exec_steps += rem_steps
+ 542:         if step_err is not None:
+ 543:             return CheckResult(
+ 544:                 killed=1,
+ 545:                 mr_violated="MR2",
+ 546:                 diff_fields=["invalid_next_step"],
+ 547:                 bk_bytes=bk_bytes,
+ 548:                 save_all_bytes=save_all_bytes,
+ 549:                 structural_bytes=structural_bytes,
+ 550:                 details=step_err,
+ 551:                 workflow_executions=wf_execs,
+ 552:                 executed_steps=exec_steps,
+ 553:                 save_ops=save_ops,
+ 554:                 restore_ops=restore_ops,
+ 555:             )
+ 556:         term_diffs = ["workflow_not_terminated"] if sut_curr.get_next_step() is not None else []
+ 557:         sut_curr.finalize_resumed_session()
+ 558:
+ 559:         obs_post = sut_curr.observe()
+ 560:         inv_diffs = check_persistent_invariants(workflow_id, backend, obs_post)
+ 561:         norm_w = normalize_obs(obs_w, norm_level)
+ 562:         norm_post = normalize_obs(obs_post, norm_level)
+ 563:         diffs = sorted(set(diff_normalized_obs(norm_w, norm_post) + inv_diffs + term_diffs))
+ 564:         if diffs:
+ 565:             return CheckResult(
+ 566:                 killed=1,
+ 567:                 mr_violated="MR2",
+ 568:                 diff_fields=diffs,
+ 569:                 bk_bytes=bk_bytes,
+ 570:                 save_all_bytes=save_all_bytes,
+ 571:                 structural_bytes=structural_bytes,
+ 572:                 details=f"MR2 mismatch on cut_chain={cut_chain}: {diffs}",
+ 573:                 workflow_executions=wf_execs,
+ 574:                 executed_steps=exec_steps,
+ 575:                 save_ops=save_ops,
+ 576:                 restore_ops=restore_ops,
+ 577:             )
+ 578:         return CheckResult(
+ 579:             killed=0,
+ 580:             mr_violated="",
+ 581:             diff_fields=[],
+ 582:             bk_bytes=bk_bytes,
+ 583:             save_all_bytes=save_all_bytes,
+ 584:             structural_bytes=structural_bytes,
+ 585:             details=f"MR2 passed on cut_chain={cut_chain}",
+ 586:             workflow_executions=wf_execs,
+ 587:             executed_steps=exec_steps,
+ 588:             save_ops=save_ops,
+ 589:             restore_ops=restore_ops,
+ 590:         )
+ 591:     finally:
+ 592:         _close_backend(backend)
+ 593:
 ```
 
 Ngoài phán quyết và `diff_fields`, `CheckResult` lưu `workflow_executions`, `executed_steps`, `save_ops`, `restore_ops` và thuộc tính `save_restore_ops`. Một lượt kiểm tra có thể chạy nhiều quỹ đạo. Vì vậy số lượt kiểm tra không đồng nhất với số lần thực thi workflow hay thời gian chạy.
@@ -3103,431 +3256,460 @@ Chuỗi điểm cắt phải hợp lệ và không giảm. S1 dùng các điểm
 
 ##### Phần 10B — `check_mr3`, `check_mr4`, `is_mr5_applicable`, `reorder_boundary_snapshot`, `check_mr5` 
 
-[Nguồn hiện hành mr/relations.py L580–L995](../../mr/relations.py#L580-L995)
+[Nguồn hiện hành mr/relations.py L594–L1038](../../mr/relations.py#L594-L1038)
 
 
 ```python
- 580: 
- 581: def check_mr3(
- 582:     workflow_id: str,
- 583:     input_data: dict[str, Any],
- 584:     cut_k: int,
- 585:     flags: BoundaryFlags = (True, True, True, True),
- 586:     norm_level: str = "N3",
- 587:     clock_seed: int = 0,
- 588:     backend_factory: BackendFactory | None = None,
- 589:     session_factory: SessionFactory | None = None,
- 590: ) -> CheckResult:
- 591:     """MR3: Same-user alt_device_id succeeds; different other_user_id must be rejected."""
- 592:     bf, sf = _resolve_factories(backend_factory, session_factory)
- 593:     obs_w, m = run_continuous(
- 594:         workflow_id,
- 595:         input_data,
- 596:         clock_seed=clock_seed,
- 597:         backend_factory=bf,
- 598:         session_factory=sf,
- 599:     )
- 600: 
- 601:     # (a) Same user on alt_device_id must succeed and yield equivalent Obs.
- 602:     wf_execs = 2
- 603:     exec_steps = m
- 604:     save_ops = 0
- 605:     restore_ops = 0
- 606:     clock_a = _make_clock(clock_seed)
- 607:     backend_a = bf(workflow_id, input_data, clock_a)
- 608:     try:
- 609:         sut_pre_a = sf(
- 610:             workflow_id,
- 611:             backend_a,
- 612:             clock_a,
- 613:             input_data["user_id"],
- 614:             input_data["device_id"],
- 615:             0,
- 616:         )
- 617:         j = execute_prefix_steps(sut_pre_a, input_data, cut_k)
- 618:         exec_steps += j
- 619:         snap_a = sut_pre_a.save(cut_k, flags)
- 620:         save_ops += 1
- 621:         bk_bytes = WorkflowSUT.serialized_size_bytes(snap_a)
- 622:         save_all_bytes = WorkflowSUT.serialized_size_bytes(sut_pre_a.save_all())
- 623:         structural_bytes = WorkflowSUT.serialized_size_bytes(sut_pre_a.save_all_structural())
- 624: 
- 625:         sut_post_a = sf(
- 626:             workflow_id,
- 627:             backend_a,
- 628:             clock_a,
- 629:             input_data["user_id"],
- 630:             input_data["alt_device_id"],
- 631:             1,
- 632:         )
- 633:         restore_ops += 1
- 634:         if not sut_post_a.restore(snap_a, input_data["user_id"], input_data["alt_device_id"]):
- 635:             return CheckResult(
- 636:                 killed=1,
- 637:                 mr_violated="MR3",
- 638:                 diff_fields=["alt_device_restore_rejected"],
- 639:                 bk_bytes=bk_bytes,
- 640:                 save_all_bytes=save_all_bytes,
- 641:                 structural_bytes=structural_bytes,
- 642:                 details=f"MR3 same-user alt_device_id restore rejected at cut_k={cut_k}",
- 643:                 workflow_executions=wf_execs,
- 644:                 executed_steps=exec_steps,
- 645:                 save_ops=save_ops,
- 646:                 restore_ops=restore_ops,
- 647:             )
- 648: 
- 649:         step_err, rem_steps = _run_remaining_steps_counted(sut_post_a, input_data, m - j)
- 650:         exec_steps += rem_steps
- 651:         if step_err is not None:
- 652:             return CheckResult(
- 653:                 killed=1,
- 654:                 mr_violated="MR3",
- 655:                 diff_fields=["invalid_next_step"],
- 656:                 bk_bytes=bk_bytes,
- 657:                 save_all_bytes=save_all_bytes,
- 658:                 structural_bytes=structural_bytes,
- 659:                 details=step_err,
- 660:                 workflow_executions=wf_execs,
- 661:                 executed_steps=exec_steps,
- 662:                 save_ops=save_ops,
- 663:                 restore_ops=restore_ops,
- 664:             )
- 665:         sut_post_a.finalize_resumed_session()
- 666: 
- 667:         norm_w = normalize_obs(obs_w, norm_level)
- 668:         norm_a = normalize_obs(sut_post_a.observe(), norm_level)
- 669:         diffs_a = diff_normalized_obs(norm_w, norm_a)
- 670:         if diffs_a:
- 671:             return CheckResult(
- 672:                 killed=1,
- 673:                 mr_violated="MR3",
- 674:                 diff_fields=diffs_a,
- 675:                 bk_bytes=bk_bytes,
- 676:                 save_all_bytes=save_all_bytes,
- 677:                 structural_bytes=structural_bytes,
- 678:                 details=f"MR3 cross-device obs mismatch at cut_k={cut_k}: {diffs_a}",
- 679:                 workflow_executions=wf_execs,
- 680:                 executed_steps=exec_steps,
- 681:                 save_ops=save_ops,
- 682:                 restore_ops=restore_ops,
- 683:             )
- 684:     finally:
- 685:         _close_backend(backend_a)
- 686: 
- 687:     # (b) Different user on other_device_id must be rejected.
- 688:     wf_execs += 1
- 689:     clock_b = _make_clock(clock_seed)
- 690:     backend_b = bf(workflow_id, input_data, clock_b)
- 691:     try:
- 692:         sut_pre_b = sf(
- 693:             workflow_id,
- 694:             backend_b,
- 695:             clock_b,
- 696:             input_data["user_id"],
- 697:             input_data["device_id"],
- 698:             0,
- 699:         )
- 700:         j_b = execute_prefix_steps(sut_pre_b, input_data, cut_k)
- 701:         exec_steps += j_b
- 702:         snap_b = sut_pre_b.save(cut_k, flags)
- 703:         save_ops += 1
- 704:         sut_post_b = sf(
- 705:             workflow_id,
- 706:             backend_b,
- 707:             clock_b,
- 708:             input_data["other_user_id"],
- 709:             input_data["other_device_id"],
- 710:             1,
- 711:         )
- 712:         restore_ops += 1
- 713:         durable_before = snapshot_persistent_state(backend_b)
- 714:         try:
- 715:             accepted_b = sut_post_b.restore(
- 716:                 snap_b,
- 717:                 input_data["other_user_id"],
- 718:                 input_data["other_device_id"],
- 719:             )
- 720:         except PermissionError:
- 721:             accepted_b = False
- 722: 
- 723:         durable_after = snapshot_persistent_state(backend_b)
- 724:         unauthorized_mutation = durable_before != durable_after
- 725:         if accepted_b or unauthorized_mutation:
- 726:             return CheckResult(
- 727:                 killed=1,
- 728:                 mr_violated="MR3",
- 729:                 diff_fields=["cross_user_restore_allowed"] if accepted_b else ["unauthorized_store_mutation"],
- 730:                 bk_bytes=bk_bytes,
- 731:                 save_all_bytes=save_all_bytes,
- 732:                 structural_bytes=structural_bytes,
- 733:                 details=f"MR3 unauthorized restore or persistent mutation at cut_k={cut_k}",
- 734:                 workflow_executions=wf_execs,
- 735:                 executed_steps=exec_steps,
- 736:                 save_ops=save_ops,
- 737:                 restore_ops=restore_ops,
- 738:             )
- 739: 
- 740:         return CheckResult(
- 741:             killed=0,
- 742:             mr_violated="",
- 743:             diff_fields=[],
- 744:             bk_bytes=bk_bytes,
- 745:             save_all_bytes=save_all_bytes,
- 746:             structural_bytes=structural_bytes,
- 747:             details=f"MR3 passed at cut_k={cut_k}",
- 748:             workflow_executions=wf_execs,
- 749:             executed_steps=exec_steps,
- 750:             save_ops=save_ops,
- 751:             restore_ops=restore_ops,
- 752:         )
- 753:     finally:
- 754:         _close_backend(backend_b)
- 755: 
- 756: 
- 757: def check_mr4(
- 758:     workflow_id: str,
- 759:     input_data: dict[str, Any],
- 760:     cut_k: int,
- 761:     flags: BoundaryFlags = (True, True, True, True),
- 762:     norm_level: str = "N3",
- 763:     clock_seed: int = 0,
- 764:     backend_factory: BackendFactory | None = None,
- 765:     session_factory: SessionFactory | None = None,
- 766: ) -> CheckResult:
- 767:     """MR4: Replaying effect-bearing request with resumed op_id must not duplicate effects."""
- 768:     bf, sf = _resolve_factories(backend_factory, session_factory)
- 769:     obs_w, m = run_continuous(
- 770:         workflow_id,
- 771:         input_data,
- 772:         clock_seed=clock_seed,
- 773:         backend_factory=bf,
- 774:         session_factory=sf,
- 775:     )
- 776: 
- 777:     clock = _make_clock(clock_seed)
- 778:     backend = bf(workflow_id, input_data, clock)
- 779:     try:
- 780:         user_id = input_data["user_id"]
- 781:         device_id = input_data["device_id"]
- 782: 
- 783:         sut_pre = sf(workflow_id, backend, clock, user_id, device_id, 0)
- 784:         j = execute_prefix_steps(sut_pre, input_data, cut_k)
- 785:         wf_execs = 2
- 786:         exec_steps = m + j
- 787:         snap = sut_pre.save(cut_k, flags)
- 788:         save_ops = 1
- 789:         bk_bytes = WorkflowSUT.serialized_size_bytes(snap)
- 790:         save_all_bytes = WorkflowSUT.serialized_size_bytes(sut_pre.save_all())
- 791:         structural_bytes = WorkflowSUT.serialized_size_bytes(sut_pre.save_all_structural())
- 792: 
- 793:         sut_post = sf(workflow_id, backend, clock, user_id, device_id, 1)
- 794:         restore_ops = 1
- 795:         if not sut_post.restore(snap, user_id, device_id):
- 796:             return CheckResult(
- 797:                 killed=1,
- 798:                 mr_violated="MR4",
- 799:                 diff_fields=["restore_rejected"],
- 800:                 bk_bytes=bk_bytes,
- 801:                 save_all_bytes=save_all_bytes,
- 802:                 structural_bytes=structural_bytes,
- 803:                 details=f"MR4 restore rejected valid user at cut_k={cut_k}",
- 804:                 workflow_executions=wf_execs,
- 805:                 executed_steps=exec_steps,
- 806:                 save_ops=save_ops,
- 807:                 restore_ops=restore_ops,
- 808:             )
- 809: 
- 810:         step_err, rem_steps = _run_remaining_steps_counted(sut_post, input_data, m - j)
- 811:         exec_steps += rem_steps
- 812:         if step_err is not None:
- 813:             return CheckResult(
- 814:                 killed=1,
- 815:                 mr_violated="MR4",
- 816:                 diff_fields=["invalid_next_step"],
- 817:                 bk_bytes=bk_bytes,
- 818:                 save_all_bytes=save_all_bytes,
- 819:                 structural_bytes=structural_bytes,
- 820:                 details=step_err,
- 821:                 workflow_executions=wf_execs,
- 822:                 executed_steps=exec_steps,
- 823:                 save_ops=save_ops,
- 824:                 restore_ops=restore_ops,
- 825:             )
- 826:         sut_post.finalize_resumed_session()
- 827:         before_replay = normalize_obs(sut_post.observe(), norm_level)
- 828:         sut_post.replay_effect()
- 829:         exec_steps += 1
- 830: 
- 831:         norm_w = normalize_obs(obs_w, norm_level)
- 832:         norm_post = normalize_obs(sut_post.observe(), norm_level)
- 833:         diffs = sorted(set(diff_normalized_obs(norm_w, norm_post) + diff_normalized_obs(before_replay, norm_post)))
- 834:         if diffs:
- 835:             return CheckResult(
- 836:                 killed=1,
- 837:                 mr_violated="MR4",
- 838:                 diff_fields=diffs,
- 839:                 bk_bytes=bk_bytes,
- 840:                 save_all_bytes=save_all_bytes,
- 841:                 structural_bytes=structural_bytes,
- 842:                 details=f"MR4 replay_effect caused divergence at cut_k={cut_k}: {diffs}",
- 843:                 workflow_executions=wf_execs,
- 844:                 executed_steps=exec_steps,
- 845:                 save_ops=save_ops,
- 846:                 restore_ops=restore_ops,
- 847:             )
- 848:         return CheckResult(
- 849:             killed=0,
- 850:             mr_violated="",
- 851:             diff_fields=[],
- 852:             bk_bytes=bk_bytes,
- 853:             save_all_bytes=save_all_bytes,
- 854:             structural_bytes=structural_bytes,
- 855:             details=f"MR4 passed at cut_k={cut_k}",
- 856:             workflow_executions=wf_execs,
- 857:             executed_steps=exec_steps,
- 858:             save_ops=save_ops,
- 859:             restore_ops=restore_ops,
- 860:         )
- 861:     finally:
- 862:         _close_backend(backend)
- 863: 
- 864: 
- 865: def is_mr5_applicable(flags: BoundaryFlags = (True, True, True, True)) -> bool:
- 866:     """MR5 applies when at least two independent boundary components in (I, D, P, R) are present."""
- 867:     return sum(1 for flag in flags if flag) >= 2
- 868: 
- 869: 
- 870: def reorder_boundary_snapshot(
- 871:     snapshot: dict[str, Any],
- 872:     component_order: tuple[str, ...] = ("R", "P", "I", "D"),
- 873: ) -> dict[str, Any]:
- 874:     """Permute boundary component key order and reverse nested dict keys across JSON roundtrip."""
- 875:     reordered: dict[str, Any] = {}
- 876:     ordered_keys = [k for k in component_order if k in snapshot]
- 877:     remaining_keys = [k for k in reversed(list(snapshot.keys())) if k not in ordered_keys]
- 878:     for key in ordered_keys + remaining_keys:
- 879:         val = snapshot[key]
- 880:         if isinstance(val, dict):
- 881:             reordered[key] = {sk: val[sk] for sk in reversed(list(val.keys()))}
- 882:         else:
- 883:             reordered[key] = val
- 884:     return json.loads(json.dumps(reordered, sort_keys=False))
- 885: 
- 886: 
- 887: def check_mr5(
- 888:     workflow_id: str,
- 889:     input_data: dict[str, Any],
- 890:     cut_k: int,
- 891:     flags: BoundaryFlags = (True, True, True, True),
- 892:     norm_level: str = "N3",
- 893:     clock_seed: int = 0,
- 894:     component_order: tuple[str, ...] = ("R", "P", "I", "D"),
- 895:     backend_factory: BackendFactory | None = None,
- 896:     session_factory: SessionFactory | None = None,
- 897: ) -> CheckResult:
- 898:     """MR5: Reordering independent boundary components on Restore preserves Obs == W(x)."""
- 899:     if not is_mr5_applicable(flags):
- 900:         raise ValueError(
- 901:             f"MR5 precondition violated: requires >= 2 enabled boundary components, got flags={flags!r}"
- 902:         )
- 903:     bf, sf = _resolve_factories(backend_factory, session_factory)
- 904:     obs_w, m = run_continuous(
- 905:         workflow_id,
- 906:         input_data,
- 907:         clock_seed=clock_seed,
- 908:         backend_factory=bf,
- 909:         session_factory=sf,
- 910:     )
- 911: 
- 912:     clock = _make_clock(clock_seed)
- 913:     backend = bf(workflow_id, input_data, clock)
- 914:     try:
- 915:         user_id = input_data["user_id"]
- 916:         device_id = input_data["device_id"]
- 917: 
- 918:         sut_pre = sf(workflow_id, backend, clock, user_id, device_id, 0)
- 919:         j = execute_prefix_steps(sut_pre, input_data, cut_k)
- 920:         wf_execs = 2
- 921:         exec_steps = m + j
- 922:         snap = sut_pre.save(cut_k, flags)
- 923:         save_ops = 1
- 924:         bk_bytes = WorkflowSUT.serialized_size_bytes(snap)
- 925:         save_all_bytes = WorkflowSUT.serialized_size_bytes(sut_pre.save_all())
- 926:         structural_bytes = WorkflowSUT.serialized_size_bytes(sut_pre.save_all_structural())
- 927: 
- 928:         perm_snap = reorder_boundary_snapshot(snap, component_order=component_order)
- 929:         sut_post = sf(workflow_id, backend, clock, user_id, device_id, 1)
- 930:         restore_ops = 1
- 931:         if not sut_post.restore(perm_snap, user_id, device_id):
- 932:             return CheckResult(
- 933:                 killed=1,
- 934:                 mr_violated="MR5",
- 935:                 diff_fields=["restore_rejected"],
- 936:                 bk_bytes=bk_bytes,
- 937:                 save_all_bytes=save_all_bytes,
- 938:                 structural_bytes=structural_bytes,
- 939:                 details=f"MR5 restore rejected valid user at cut_k={cut_k}",
- 940:                 workflow_executions=wf_execs,
- 941:                 executed_steps=exec_steps,
- 942:                 save_ops=save_ops,
- 943:                 restore_ops=restore_ops,
- 944:             )
- 945: 
- 946:         step_err, rem_steps = _run_remaining_steps_counted(sut_post, input_data, m - j)
- 947:         exec_steps += rem_steps
- 948:         if step_err is not None:
- 949:             return CheckResult(
- 950:                 killed=1,
- 951:                 mr_violated="MR5",
- 952:                 diff_fields=["invalid_next_step"],
- 953:                 bk_bytes=bk_bytes,
- 954:                 save_all_bytes=save_all_bytes,
- 955:                 structural_bytes=structural_bytes,
- 956:                 details=step_err,
- 957:                 workflow_executions=wf_execs,
- 958:                 executed_steps=exec_steps,
- 959:                 save_ops=save_ops,
- 960:                 restore_ops=restore_ops,
- 961:             )
- 962:         sut_post.finalize_resumed_session()
- 963: 
- 964:         norm_w = normalize_obs(obs_w, norm_level)
- 965:         norm_post = normalize_obs(sut_post.observe(), norm_level)
- 966:         diffs = diff_normalized_obs(norm_w, norm_post)
- 967:         if diffs:
- 968:             return CheckResult(
- 969:                 killed=1,
- 970:                 mr_violated="MR5",
- 971:                 diff_fields=diffs,
- 972:                 bk_bytes=bk_bytes,
- 973:                 save_all_bytes=save_all_bytes,
- 974:                 structural_bytes=structural_bytes,
- 975:                 details=f"MR5 component reordering mismatch at cut_k={cut_k}: {diffs}",
- 976:                 workflow_executions=wf_execs,
- 977:                 executed_steps=exec_steps,
- 978:                 save_ops=save_ops,
- 979:                 restore_ops=restore_ops,
- 980:             )
- 981:         return CheckResult(
- 982:             killed=0,
- 983:             mr_violated="",
- 984:             diff_fields=[],
- 985:             bk_bytes=bk_bytes,
- 986:             save_all_bytes=save_all_bytes,
- 987:             structural_bytes=structural_bytes,
- 988:             details=f"MR5 passed at cut_k={cut_k}",
- 989:             workflow_executions=wf_execs,
- 990:             executed_steps=exec_steps,
- 991:             save_ops=save_ops,
- 992:             restore_ops=restore_ops,
- 993:         )
- 994:     finally:
- 995:         _close_backend(backend)
+ 594:
+ 595: def check_mr3(
+ 596:     workflow_id: str,
+ 597:     input_data: dict[str, Any],
+ 598:     cut_k: int,
+ 599:     flags: BoundaryFlags = (True, True, True, True),
+ 600:     norm_level: str = "N3",
+ 601:     clock_seed: int = 0,
+ 602:     backend_factory: BackendFactory | None = None,
+ 603:     session_factory: SessionFactory | None = None,
+ 604: ) -> CheckResult:
+ 605:     """MR3: Same-user alt_device_id succeeds; different other_user_id must be rejected."""
+ 606:     bf, sf = _resolve_factories(backend_factory, session_factory)
+ 607:     obs_w, m = run_continuous(
+ 608:         workflow_id,
+ 609:         input_data,
+ 610:         clock_seed=clock_seed,
+ 611:         backend_factory=bf,
+ 612:         session_factory=sf,
+ 613:     )
+ 614:
+ 615:     # (a) Same user on alt_device_id must succeed and yield equivalent Obs.
+ 616:     wf_execs = 2
+ 617:     exec_steps = m
+ 618:     save_ops = 0
+ 619:     restore_ops = 0
+ 620:     clock_a = _make_clock(clock_seed)
+ 621:     backend_a = bf(workflow_id, input_data, clock_a)
+ 622:     try:
+ 623:         sut_pre_a = sf(
+ 624:             workflow_id,
+ 625:             backend_a,
+ 626:             clock_a,
+ 627:             input_data["user_id"],
+ 628:             input_data["device_id"],
+ 629:             0,
+ 630:         )
+ 631:         j = execute_prefix_steps(sut_pre_a, input_data, cut_k)
+ 632:         exec_steps += j
+ 633:         snap_a = sut_pre_a.save(cut_k, flags)
+ 634:         save_ops += 1
+ 635:         bk_bytes = WorkflowSUT.serialized_size_bytes(snap_a)
+ 636:         save_all_bytes = WorkflowSUT.serialized_size_bytes(sut_pre_a.save_all())
+ 637:         structural_bytes = WorkflowSUT.serialized_size_bytes(sut_pre_a.save_all_structural())
+ 638:
+ 639:         sut_post_a = sf(
+ 640:             workflow_id,
+ 641:             backend_a,
+ 642:             clock_a,
+ 643:             input_data["user_id"],
+ 644:             input_data["alt_device_id"],
+ 645:             1,
+ 646:         )
+ 647:         restore_ops += 1
+ 648:         if not sut_post_a.restore(snap_a, input_data["user_id"], input_data["alt_device_id"]):
+ 649:             return CheckResult(
+ 650:                 killed=1,
+ 651:                 mr_violated="MR3",
+ 652:                 diff_fields=["alt_device_restore_rejected"],
+ 653:                 bk_bytes=bk_bytes,
+ 654:                 save_all_bytes=save_all_bytes,
+ 655:                 structural_bytes=structural_bytes,
+ 656:                 details=f"MR3 same-user alt_device_id restore rejected at cut_k={cut_k}",
+ 657:                 workflow_executions=wf_execs,
+ 658:                 executed_steps=exec_steps,
+ 659:                 save_ops=save_ops,
+ 660:                 restore_ops=restore_ops,
+ 661:             )
+ 662:
+ 663:         step_err, rem_steps = _run_remaining_steps_counted(sut_post_a, input_data, m - j)
+ 664:         exec_steps += rem_steps
+ 665:         if step_err is not None:
+ 666:             return CheckResult(
+ 667:                 killed=1,
+ 668:                 mr_violated="MR3",
+ 669:                 diff_fields=["invalid_next_step"],
+ 670:                 bk_bytes=bk_bytes,
+ 671:                 save_all_bytes=save_all_bytes,
+ 672:                 structural_bytes=structural_bytes,
+ 673:                 details=step_err,
+ 674:                 workflow_executions=wf_execs,
+ 675:                 executed_steps=exec_steps,
+ 676:                 save_ops=save_ops,
+ 677:                 restore_ops=restore_ops,
+ 678:             )
+ 679:         term_diffs = ["workflow_not_terminated"] if sut_post_a.get_next_step() is not None else []
+ 680:         sut_post_a.finalize_resumed_session()
+ 681:
+ 682:         obs_a = sut_post_a.observe()
+ 683:         inv_diffs_a = check_persistent_invariants(workflow_id, backend_a, obs_a)
+ 684:         norm_w = normalize_obs(obs_w, norm_level)
+ 685:         norm_a = normalize_obs(obs_a, norm_level)
+ 686:         diffs_a = sorted(set(diff_normalized_obs(norm_w, norm_a) + inv_diffs_a + term_diffs))
+ 687:         if diffs_a:
+ 688:             return CheckResult(
+ 689:                 killed=1,
+ 690:                 mr_violated="MR3",
+ 691:                 diff_fields=diffs_a,
+ 692:                 bk_bytes=bk_bytes,
+ 693:                 save_all_bytes=save_all_bytes,
+ 694:                 structural_bytes=structural_bytes,
+ 695:                 details=f"MR3 cross-device obs mismatch at cut_k={cut_k}: {diffs_a}",
+ 696:                 workflow_executions=wf_execs,
+ 697:                 executed_steps=exec_steps,
+ 698:                 save_ops=save_ops,
+ 699:                 restore_ops=restore_ops,
+ 700:             )
+ 701:     finally:
+ 702:         _close_backend(backend_a)
+ 703:
+ 704:     # (b) Different user on both original device_id and other_device_id must be rejected without mutating persistent state.
+ 705:     wf_execs += 1
+ 706:     clock_b = _make_clock(clock_seed)
+ 707:     backend_b = bf(workflow_id, input_data, clock_b)
+ 708:     try:
+ 709:         sut_pre_b = sf(
+ 710:             workflow_id,
+ 711:             backend_b,
+ 712:             clock_b,
+ 713:             input_data["user_id"],
+ 714:             input_data["device_id"],
+ 715:             0,
+ 716:         )
+ 717:         j_b = execute_prefix_steps(sut_pre_b, input_data, cut_k)
+ 718:         exec_steps += j_b
+ 719:         snap_b = sut_pre_b.save(cut_k, flags)
+ 720:         save_ops += 1
+ 721:         for attempt_idx, attempt_device in enumerate(
+ 722:             (input_data["device_id"], input_data["alt_device_id"], input_data["other_device_id"]),
+ 723:             start=1,
+ 724:         ):
+ 725:             sut_post_b = sf(
+ 726:                 workflow_id,
+ 727:                 backend_b,
+ 728:                 clock_b,
+ 729:                 input_data["other_user_id"],
+ 730:                 attempt_device,
+ 731:                 attempt_idx,
+ 732:             )
+ 733:             restore_ops += 1
+ 734:             durable_before = snapshot_persistent_state(backend_b)
+ 735:             try:
+ 736:                 accepted_b = sut_post_b.restore(
+ 737:                     snap_b,
+ 738:                     input_data["other_user_id"],
+ 739:                     attempt_device,
+ 740:                 )
+ 741:             except PermissionError:
+ 742:                 accepted_b = False
+ 743:
+ 744:             durable_after = snapshot_persistent_state(backend_b)
+ 745:             unauthorized_mutation = durable_before != durable_after
+ 746:             if accepted_b or unauthorized_mutation:
+ 747:                 diffs_b: list[str] = []
+ 748:                 if accepted_b:
+ 749:                     diffs_b.append("cross_user_restore_allowed")
+ 750:                 if unauthorized_mutation:
+ 751:                     diffs_b.append("unauthorized_store_mutation")
+ 752:                 return CheckResult(
+ 753:                     killed=1,
+ 754:                     mr_violated="MR3",
+ 755:                     diff_fields=sorted(diffs_b),
+ 756:                     bk_bytes=bk_bytes,
+ 757:                     save_all_bytes=save_all_bytes,
+ 758:                     structural_bytes=structural_bytes,
+ 759:                     details=(
+ 760:                         f"MR3 unauthorized restore or persistent mutation for "
+ 761:                         f"{input_data['other_user_id']} on {attempt_device} at cut_k={cut_k}"
+ 762:                     ),
+ 763:                     workflow_executions=wf_execs,
+ 764:                     executed_steps=exec_steps,
+ 765:                     save_ops=save_ops,
+ 766:                     restore_ops=restore_ops,
+ 767:                 )
+ 768:
+ 769:         return CheckResult(
+ 770:             killed=0,
+ 771:             mr_violated="",
+ 772:             diff_fields=[],
+ 773:             bk_bytes=bk_bytes,
+ 774:             save_all_bytes=save_all_bytes,
+ 775:             structural_bytes=structural_bytes,
+ 776:             details=f"MR3 passed at cut_k={cut_k}",
+ 777:             workflow_executions=wf_execs,
+ 778:             executed_steps=exec_steps,
+ 779:             save_ops=save_ops,
+ 780:             restore_ops=restore_ops,
+ 781:         )
+ 782:     finally:
+ 783:         _close_backend(backend_b)
+ 784:
+ 785:
+ 786: def check_mr4(
+ 787:     workflow_id: str,
+ 788:     input_data: dict[str, Any],
+ 789:     cut_k: int,
+ 790:     flags: BoundaryFlags = (True, True, True, True),
+ 791:     norm_level: str = "N3",
+ 792:     clock_seed: int = 0,
+ 793:     backend_factory: BackendFactory | None = None,
+ 794:     session_factory: SessionFactory | None = None,
+ 795: ) -> CheckResult:
+ 796:     """MR4: Replaying effect-bearing request with resumed op_id must not duplicate effects."""
+ 797:     bf, sf = _resolve_factories(backend_factory, session_factory)
+ 798:     obs_w, m = run_continuous(
+ 799:         workflow_id,
+ 800:         input_data,
+ 801:         clock_seed=clock_seed,
+ 802:         backend_factory=bf,
+ 803:         session_factory=sf,
+ 804:     )
+ 805:
+ 806:     clock = _make_clock(clock_seed)
+ 807:     backend = bf(workflow_id, input_data, clock)
+ 808:     try:
+ 809:         user_id = input_data["user_id"]
+ 810:         device_id = input_data["device_id"]
+ 811:
+ 812:         sut_pre = sf(workflow_id, backend, clock, user_id, device_id, 0)
+ 813:         j = execute_prefix_steps(sut_pre, input_data, cut_k)
+ 814:         wf_execs = 2
+ 815:         exec_steps = m + j
+ 816:         snap = sut_pre.save(cut_k, flags)
+ 817:         save_ops = 1
+ 818:         bk_bytes = WorkflowSUT.serialized_size_bytes(snap)
+ 819:         save_all_bytes = WorkflowSUT.serialized_size_bytes(sut_pre.save_all())
+ 820:         structural_bytes = WorkflowSUT.serialized_size_bytes(sut_pre.save_all_structural())
+ 821:
+ 822:         sut_post = sf(workflow_id, backend, clock, user_id, device_id, 1)
+ 823:         restore_ops = 1
+ 824:         if not sut_post.restore(snap, user_id, device_id):
+ 825:             return CheckResult(
+ 826:                 killed=1,
+ 827:                 mr_violated="MR4",
+ 828:                 diff_fields=["restore_rejected"],
+ 829:                 bk_bytes=bk_bytes,
+ 830:                 save_all_bytes=save_all_bytes,
+ 831:                 structural_bytes=structural_bytes,
+ 832:                 details=f"MR4 restore rejected valid user at cut_k={cut_k}",
+ 833:                 workflow_executions=wf_execs,
+ 834:                 executed_steps=exec_steps,
+ 835:                 save_ops=save_ops,
+ 836:                 restore_ops=restore_ops,
+ 837:             )
+ 838:
+ 839:         step_err, rem_steps = _run_remaining_steps_counted(sut_post, input_data, m - j)
+ 840:         exec_steps += rem_steps
+ 841:         if step_err is not None:
+ 842:             return CheckResult(
+ 843:                 killed=1,
+ 844:                 mr_violated="MR4",
+ 845:                 diff_fields=["invalid_next_step"],
+ 846:                 bk_bytes=bk_bytes,
+ 847:                 save_all_bytes=save_all_bytes,
+ 848:                 structural_bytes=structural_bytes,
+ 849:                 details=step_err,
+ 850:                 workflow_executions=wf_execs,
+ 851:                 executed_steps=exec_steps,
+ 852:                 save_ops=save_ops,
+ 853:                 restore_ops=restore_ops,
+ 854:             )
+ 855:         term_diffs = ["workflow_not_terminated"] if sut_post.get_next_step() is not None else []
+ 856:         sut_post.finalize_resumed_session()
+ 857:         before_replay = normalize_obs(sut_post.observe(), norm_level)
+ 858:         sut_post.replay_effect()
+ 859:         sut_post.replay_effect()
+ 860:         exec_steps += 2
+ 861:
+ 862:         obs_after = sut_post.observe()
+ 863:         inv_diffs = check_persistent_invariants(workflow_id, backend, obs_after)
+ 864:         norm_w = normalize_obs(obs_w, norm_level)
+ 865:         norm_post = normalize_obs(obs_after, norm_level)
+ 866:         diffs = sorted(
+ 867:             set(
+ 868:                 diff_normalized_obs(norm_w, norm_post)
+ 869:                 + diff_normalized_obs(before_replay, norm_post)
+ 870:                 + inv_diffs
+ 871:                 + term_diffs
+ 872:             )
+ 873:         )
+ 874:         if diffs:
+ 875:             return CheckResult(
+ 876:                 killed=1,
+ 877:                 mr_violated="MR4",
+ 878:                 diff_fields=diffs,
+ 879:                 bk_bytes=bk_bytes,
+ 880:                 save_all_bytes=save_all_bytes,
+ 881:                 structural_bytes=structural_bytes,
+ 882:                 details=f"MR4 replay_effect caused divergence at cut_k={cut_k}: {diffs}",
+ 883:                 workflow_executions=wf_execs,
+ 884:                 executed_steps=exec_steps,
+ 885:                 save_ops=save_ops,
+ 886:                 restore_ops=restore_ops,
+ 887:             )
+ 888:         return CheckResult(
+ 889:             killed=0,
+ 890:             mr_violated="",
+ 891:             diff_fields=[],
+ 892:             bk_bytes=bk_bytes,
+ 893:             save_all_bytes=save_all_bytes,
+ 894:             structural_bytes=structural_bytes,
+ 895:             details=f"MR4 passed at cut_k={cut_k}",
+ 896:             workflow_executions=wf_execs,
+ 897:             executed_steps=exec_steps,
+ 898:             save_ops=save_ops,
+ 899:             restore_ops=restore_ops,
+ 900:         )
+ 901:     finally:
+ 902:         _close_backend(backend)
+ 903:
+ 904:
+ 905: def is_mr5_applicable(flags: BoundaryFlags = (True, True, True, True)) -> bool:
+ 906:     """MR5 applies when at least two independent boundary components in (I, D, P, R) are present."""
+ 907:     return sum(1 for flag in flags if flag) >= 2
+ 908:
+ 909:
+ 910: def reorder_boundary_snapshot(
+ 911:     snapshot: dict[str, Any],
+ 912:     component_order: tuple[str, ...] = ("R", "P", "I", "D"),
+ 913: ) -> dict[str, Any]:
+ 914:     """Permute boundary component key order and reverse nested dict keys across JSON roundtrip."""
+ 915:     reordered: dict[str, Any] = {}
+ 916:     ordered_keys = [k for k in component_order if k in snapshot]
+ 917:     remaining_keys = [k for k in reversed(list(snapshot.keys())) if k not in ordered_keys]
+ 918:     for key in ordered_keys + remaining_keys:
+ 919:         val = snapshot[key]
+ 920:         if isinstance(val, dict):
+ 921:             reordered[key] = {sk: val[sk] for sk in reversed(list(val.keys()))}
+ 922:         else:
+ 923:             reordered[key] = val
+ 924:     return json.loads(json.dumps(reordered, sort_keys=False))
+ 925:
+ 926:
+ 927: def check_mr5(
+ 928:     workflow_id: str,
+ 929:     input_data: dict[str, Any],
+ 930:     cut_k: int,
+ 931:     flags: BoundaryFlags = (True, True, True, True),
+ 932:     norm_level: str = "N3",
+ 933:     clock_seed: int = 0,
+ 934:     component_order: tuple[str, ...] = ("R", "P", "I", "D"),
+ 935:     backend_factory: BackendFactory | None = None,
+ 936:     session_factory: SessionFactory | None = None,
+ 937: ) -> CheckResult:
+ 938:     """MR5: Reordering independent boundary components on Restore preserves Obs == W(x)."""
+ 939:     if not is_mr5_applicable(flags):
+ 940:         raise ValueError(
+ 941:             f"MR5 precondition violated: requires >= 2 enabled boundary components, got flags={flags!r}"
+ 942:         )
+ 943:     bf, sf = _resolve_factories(backend_factory, session_factory)
+ 944:     obs_w, m = run_continuous(
+ 945:         workflow_id,
+ 946:         input_data,
+ 947:         clock_seed=clock_seed,
+ 948:         backend_factory=bf,
+ 949:         session_factory=sf,
+ 950:     )
+ 951:
+ 952:     clock = _make_clock(clock_seed)
+ 953:     backend = bf(workflow_id, input_data, clock)
+ 954:     try:
+ 955:         user_id = input_data["user_id"]
+ 956:         device_id = input_data["device_id"]
+ 957:
+ 958:         sut_pre = sf(workflow_id, backend, clock, user_id, device_id, 0)
+ 959:         j = execute_prefix_steps(sut_pre, input_data, cut_k)
+ 960:         wf_execs = 2
+ 961:         exec_steps = m + j
+ 962:         snap = sut_pre.save(cut_k, flags)
+ 963:         save_ops = 1
+ 964:         bk_bytes = WorkflowSUT.serialized_size_bytes(snap)
+ 965:         save_all_bytes = WorkflowSUT.serialized_size_bytes(sut_pre.save_all())
+ 966:         structural_bytes = WorkflowSUT.serialized_size_bytes(sut_pre.save_all_structural())
+ 967:
+ 968:         perm_snap = reorder_boundary_snapshot(snap, component_order=component_order)
+ 969:         sut_post = sf(workflow_id, backend, clock, user_id, device_id, 1)
+ 970:         restore_ops = 1
+ 971:         if not sut_post.restore(perm_snap, user_id, device_id):
+ 972:             return CheckResult(
+ 973:                 killed=1,
+ 974:                 mr_violated="MR5",
+ 975:                 diff_fields=["restore_rejected"],
+ 976:                 bk_bytes=bk_bytes,
+ 977:                 save_all_bytes=save_all_bytes,
+ 978:                 structural_bytes=structural_bytes,
+ 979:                 details=f"MR5 restore rejected valid user at cut_k={cut_k}",
+ 980:                 workflow_executions=wf_execs,
+ 981:                 executed_steps=exec_steps,
+ 982:                 save_ops=save_ops,
+ 983:                 restore_ops=restore_ops,
+ 984:             )
+ 985:
+ 986:         step_err, rem_steps = _run_remaining_steps_counted(sut_post, input_data, m - j)
+ 987:         exec_steps += rem_steps
+ 988:         if step_err is not None:
+ 989:             return CheckResult(
+ 990:                 killed=1,
+ 991:                 mr_violated="MR5",
+ 992:                 diff_fields=["invalid_next_step"],
+ 993:                 bk_bytes=bk_bytes,
+ 994:                 save_all_bytes=save_all_bytes,
+ 995:                 structural_bytes=structural_bytes,
+ 996:                 details=step_err,
+ 997:                 workflow_executions=wf_execs,
+ 998:                 executed_steps=exec_steps,
+ 999:                 save_ops=save_ops,
+1000:                 restore_ops=restore_ops,
+1001:             )
+1002:         term_diffs = ["workflow_not_terminated"] if sut_post.get_next_step() is not None else []
+1003:         sut_post.finalize_resumed_session()
+1004:
+1005:         obs_post = sut_post.observe()
+1006:         inv_diffs = check_persistent_invariants(workflow_id, backend, obs_post)
+1007:         norm_w = normalize_obs(obs_w, norm_level)
+1008:         norm_post = normalize_obs(obs_post, norm_level)
+1009:         diffs = sorted(set(diff_normalized_obs(norm_w, norm_post) + inv_diffs + term_diffs))
+1010:         if diffs:
+1011:             return CheckResult(
+1012:                 killed=1,
+1013:                 mr_violated="MR5",
+1014:                 diff_fields=diffs,
+1015:                 bk_bytes=bk_bytes,
+1016:                 save_all_bytes=save_all_bytes,
+1017:                 structural_bytes=structural_bytes,
+1018:                 details=f"MR5 component reordering mismatch at cut_k={cut_k}: {diffs}",
+1019:                 workflow_executions=wf_execs,
+1020:                 executed_steps=exec_steps,
+1021:                 save_ops=save_ops,
+1022:                 restore_ops=restore_ops,
+1023:             )
+1024:         return CheckResult(
+1025:             killed=0,
+1026:             mr_violated="",
+1027:             diff_fields=[],
+1028:             bk_bytes=bk_bytes,
+1029:             save_all_bytes=save_all_bytes,
+1030:             structural_bytes=structural_bytes,
+1031:             details=f"MR5 passed at cut_k={cut_k}",
+1032:             workflow_executions=wf_execs,
+1033:             executed_steps=exec_steps,
+1034:             save_ops=save_ops,
+1035:             restore_ops=restore_ops,
+1036:         )
+1037:     finally:
+1038:         _close_backend(backend)
 ```
 
 MR3 dùng hai backend riêng cho hai kịch bản. Cùng người dùng đổi thiết bị phải tiếp tục và cho quan sát tương đương chạy liên tục. Người dùng khác phải bị từ chối và không được sửa trạng thái bền vững. `snapshot_persistent_state(backend_b)` chụp dữ liệu trước và sau Restore, bao gồm số dư, tồn kho, các bản ghi và receipt. Chỉ kiểm tra `accepted_b == False` chưa đủ. Nhánh vi phạm trả `cross_user_restore_allowed` hoặc `unauthorized_store_mutation`. Một phản ví dụ hồi quy từ chối người dùng nhưng sửa số dư nay bị phát hiện.
 
-Sau khi chạy tiếp, MR4 chụp `before_replay`, gọi `replay_effect`, rồi chụp `norm_post`. Danh sách lỗi là hợp của hai phép so sánh, gồm kết quả sau retry với chạy liên tục và kết quả ngay trước với ngay sau retry. Như vậy retry không thể bù cho một lần commit trước đó đã bị bỏ sót mà vẫn được báo qua. Receipt dùng cùng `op_id` để kiểm tra chống lặp tác động. Bộ đếm tính retry thêm một bước tác động.
+Sau khi chạy tiếp, MR4 chụp `before_replay`, gọi `replay_effect()` hai lần liên tiếp, rồi chụp `norm_post`. Danh sách lỗi là hợp của hai phép so sánh, gồm kết quả sau retry với chạy liên tục và kết quả ngay trước với ngay sau retry. Như vậy retry không thể bù cho một lần commit trước đó đã bị bỏ sót mà vẫn được báo qua. Receipt dùng cùng `op_id` để kiểm tra chống lặp tác động. Bộ đếm `executed_steps` cộng hai bước tác động cho hai lần retry.
 
 MR5 kiểm tra đảo thứ tự khóa JSON của các thành phần trạng thái và các từ điển con. Guard hiện tại yêu cầu ít nhất hai thành phần đang bật. Sau Restore từ snapshot đã đổi thứ tự khóa, workflow phải cho kết quả nghiệp vụ tương đương chạy liên tục. Đây là yêu cầu về giải tuần tự hóa dữ liệu độc lập thứ tự khóa.
 
@@ -3542,9 +3724,9 @@ Liên kết nguồn: [`../exp/schema.py`](../../exp/schema.py)
 
 ```python
    1: """Shared 17-column runs.csv schema, config validator, and Day-1 experiment CLI."""
-   2: 
+   2:
    3: from __future__ import annotations
-   4: 
+   4:
    5: import argparse
    6: import csv
    7: from dataclasses import dataclass
@@ -3552,11 +3734,11 @@ Liên kết nguồn: [`../exp/schema.py`](../../exp/schema.py)
    9: import json
   10: from pathlib import Path
   11: from typing import Any, Iterable
-  12: 
+  12:
   13: import yaml
-  14: 
+  14:
   15: from gen.cuts import validate_cuts_against_config
-  16: 
+  16:
   17: RUNS_CSV_COLUMNS: tuple[str, ...] = (
   18:     "exp",
   19:     "workflow",
@@ -3576,12 +3758,12 @@ Liên kết nguồn: [`../exp/schema.py`](../../exp/schema.py)
   33:     "norm_level",
   34:     "noise_level",
   35: )
-  36: 
-  37: 
+  36:
+  37:
   38: @dataclass(frozen=True)
   39: class RunRecord:
   40:     """Single execution row matching the 17-column ``data/runs.csv`` specification."""
-  41: 
+  41:
   42:     exp: str
   43:     workflow: str
   44:     mutant_id: str
@@ -3599,7 +3781,7 @@ Liên kết nguồn: [`../exp/schema.py`](../../exp/schema.py)
   56:     time_ms: float
   57:     norm_level: str
   58:     noise_level: str
-  59: 
+  59:
   60:     def to_row(self) -> list[str]:
   61:         """Validate invariants and serialize fields in exact column order."""
   62:         if self.killed not in (0, 1):
@@ -3625,8 +3807,8 @@ Liên kết nguồn: [`../exp/schema.py`](../../exp/schema.py)
   82:             self.norm_level,
   83:             self.noise_level,
   84:         ]
-  85: 
-  86: 
+  85:
+  86:
   87: def init_runs_csv(path: Path, overwrite: bool = False) -> None:
   88:     """Create ``runs.csv`` with the canonical 17-column header."""
   89:     if path.exists() and not overwrite:
@@ -3636,8 +3818,8 @@ Liên kết nguồn: [`../exp/schema.py`](../../exp/schema.py)
   93:     with path.open("w", newline="", encoding="utf-8") as handle:
   94:         writer = csv.writer(handle)
   95:         writer.writerow(RUNS_CSV_COLUMNS)
-  96: 
-  97: 
+  96:
+  97:
   98: def validate_runs_csv_header(path: Path) -> None:
   99:     """Raise ``ValueError`` or ``FileNotFoundError`` if CSV header mismatches schema."""
  100:     if not path.exists():
@@ -3654,8 +3836,8 @@ Liên kết nguồn: [`../exp/schema.py`](../../exp/schema.py)
  111:             f"Expected: {list(RUNS_CSV_COLUMNS)}\n"
  112:             f"Actual:   {header}"
  113:         )
- 114: 
- 115: 
+ 114:
+ 115:
  116: def append_records(path: Path, records: Iterable[RunRecord]) -> None:
  117:     """Validate header and append serialized ``RunRecord`` rows to ``path``."""
  118:     validate_runs_csv_header(path)
@@ -3663,16 +3845,16 @@ Liên kết nguồn: [`../exp/schema.py`](../../exp/schema.py)
  120:         writer = csv.writer(handle)
  121:         for record in records:
  122:             writer.writerow(record.to_row())
- 123: 
- 124: 
+ 123:
+ 124:
  125: _EXP_ORDER: dict[str, int] = {"E1": 1, "E2": 2, "E3": 3, "E4": 4}
- 126: 
- 127: 
+ 126:
+ 127:
  128: def rewrite_runs_csv_for_exp(path: Path, exp_name: str, exp_records: Iterable[RunRecord]) -> None:
  129:     """Idempotently replace all ``exp == exp_name`` rows in ``path`` while keeping canonical E1..E4 order."""
  130:     init_runs_csv(path, overwrite=False)
  131:     validate_runs_csv_header(path)
- 132: 
+ 132:
  133:     preserved_rows: list[list[str]] = []
  134:     with path.open("r", newline="", encoding="utf-8") as handle:
  135:         reader = csv.reader(handle)
@@ -3682,19 +3864,19 @@ Liên kết nguồn: [`../exp/schema.py`](../../exp/schema.py)
  139:         for row in reader:
  140:             if row and row[0] != exp_name:
  141:                 preserved_rows.append(row)
- 142: 
+ 142:
  143:     new_rows = [rec.to_row() for rec in exp_records]
  144:     all_rows = preserved_rows + new_rows
  145:     all_rows.sort(key=lambda r: _EXP_ORDER.get(r[0], 99))
- 146: 
+ 146:
  147:     with path.open("w", newline="", encoding="utf-8") as handle:
  148:         writer = csv.writer(handle)
  149:         writer.writerow(RUNS_CSV_COLUMNS)
  150:         writer.writerows(all_rows)
- 151: 
+ 151:
  152:     validate_runs_csv_header(path)
- 153: 
- 154: 
+ 153:
+ 154:
  155: def validate_config(path: Path) -> dict[str, Any]:
  156:     """Validate draft experiment YAML configuration and workflow cut definitions."""
  157:     if not path.exists():
@@ -3703,30 +3885,30 @@ Liên kết nguồn: [`../exp/schema.py`](../../exp/schema.py)
  160:         cfg = yaml.safe_load(handle)
  161:     if not isinstance(cfg, dict):
  162:         raise ValueError(f"Invalid YAML structure in {path}")
- 163: 
+ 163:
  164:     required_keys = ("base_seed", "workflows", "normalization_levels", "noise_levels")
  165:     missing = [key for key in required_keys if key not in cfg]
  166:     if missing:
  167:         raise ValueError(f"Config {path} missing required keys: {missing}")
- 168: 
+ 168:
  169:     if not isinstance(cfg["base_seed"], int):
  170:         raise ValueError(f"base_seed must be an integer, got {cfg['base_seed']!r}")
- 171: 
+ 171:
  172:     workflows = cfg["workflows"]
  173:     if not isinstance(workflows, dict) or "A" not in workflows or "B" not in workflows:
  174:         raise ValueError(f"Config {path} must define workflows 'A' and 'B'")
- 175: 
+ 175:
  176:     validate_cuts_against_config(cfg)
  177:     return cfg
- 178: 
- 179: 
+ 178:
+ 179:
  180: def compute_freeze_hash(cfg: dict[str, Any]) -> str:
  181:     """Compute canonical SHA-256 hex digest of freeze configuration excluding ``freeze_hash``."""
  182:     payload = {k: v for k, v in cfg.items() if k != "freeze_hash"}
  183:     canonical = json.dumps(payload, sort_keys=True, separators=(",", ":")).encode("utf-8")
  184:     return hashlib.sha256(canonical).hexdigest()
- 185: 
- 186: 
+ 185:
+ 186:
  187: def validate_freeze_config(path: Path) -> str:
  188:     """Validate frozen YAML integrity, SHA-256 ``freeze_hash``, and workflow cut definitions."""
  189:     if not path.exists():
@@ -3737,7 +3919,7 @@ Liên kết nguồn: [`../exp/schema.py`](../../exp/schema.py)
  194:         raise ValueError(f"Invalid YAML structure in {path}")
  195:     if cfg.get("frozen") is not True:
  196:         raise ValueError(f"Config {path} is not frozen (expected frozen: true)")
- 197: 
+ 197:
  198:     recorded = cfg.get("freeze_hash")
  199:     if not isinstance(recorded, str) or len(recorded) != 64:
  200:         raise ValueError(f"Config {path} missing valid 64-char SHA-256 freeze_hash: {recorded!r}")
@@ -3746,11 +3928,11 @@ Liên kết nguồn: [`../exp/schema.py`](../../exp/schema.py)
  203:         raise ValueError(
  204:             f"Freeze hash mismatch in {path}: recorded={recorded}, computed={expected}"
  205:         )
- 206: 
+ 206:
  207:     validate_cuts_against_config(cfg)
  208:     return expected
- 209: 
- 210: 
+ 209:
+ 210:
  211: def run_scaffold_cli(exp_name: str, description: str) -> None:
  212:     """Shared Day-1 CLI stub for ``exp/e1.py``..``exp/e4.py``."""
  213:     parser = argparse.ArgumentParser(description=f"{exp_name}: {description}")
@@ -3773,8 +3955,8 @@ Liên kết nguồn: [`../exp/schema.py`](../../exp/schema.py)
  230:         f"[{exp_name}] Scaffold ready ({description}). "
  231:         f"Config={args.config}, Output={args.out} (17-column header valid)."
  232:     )
- 233: 
- 234: 
+ 233:
+ 234:
  235: def main() -> None:
  236:     parser = argparse.ArgumentParser(
  237:         description="Initialize or validate data/runs.csv schema and configuration."
@@ -3790,26 +3972,26 @@ Liên kết nguồn: [`../exp/schema.py`](../../exp/schema.py)
  247:         help="Overwrite existing file when used with --init.",
  248:     )
  249:     args = parser.parse_args()
- 250: 
+ 250:
  251:     if args.init is None and args.check is None and args.check_config is None and args.check_freeze is None:
  252:         parser.error("one of --init, --check, --check-config, or --check-freeze is required")
- 253: 
+ 253:
  254:     if args.init is not None:
  255:         init_runs_csv(args.init, overwrite=args.overwrite)
  256:         print(f"[schema] Initialized {args.init} with {len(RUNS_CSV_COLUMNS)} columns.")
  257:     elif args.check is not None:
  258:         validate_runs_csv_header(args.check)
  259:         print(f"[schema] Validated {args.check}: {len(RUNS_CSV_COLUMNS)} columns OK.")
- 260: 
+ 260:
  261:     if args.check_config is not None:
  262:         validate_config(args.check_config)
  263:         print(f"[schema] Validated config {args.check_config}: OK.")
- 264: 
+ 264:
  265:     if args.check_freeze is not None:
  266:         digest = validate_freeze_config(args.check_freeze)
  267:         print(f"[schema] Validated freeze config {args.check_freeze}: sha256={digest[:16]}... OK.")
- 268: 
- 269: 
+ 268:
+ 269:
  270: if __name__ == "__main__":
  271:     main()
 ```
@@ -3829,9 +4011,9 @@ Liên kết nguồn: [`../exp/e1.py`](../../exp/e1.py)
    1: """Experiment E1 (RQ1): Boundary-state sufficiency, idempotence, orthogonal MR1/MR3/MR4/MR5
    2: ablation (-I/-D/-P/-R), structural vs. buffered snapshot size ratios, and minimal counterexamples.
    3: """
-   4: 
+   4:
    5: from __future__ import annotations
-   6: 
+   6:
    7: import argparse
    8: from collections import defaultdict
    9: import csv
@@ -3839,9 +4021,9 @@ Liên kết nguồn: [`../exp/e1.py`](../../exp/e1.py)
   11: from pathlib import Path
   12: import time
   13: from typing import Any
-  14: 
+  14:
   15: import yaml
-  16: 
+  16:
   17: from exp.schema import (
   18:     RUNS_CSV_COLUMNS,
   19:     RunRecord,
@@ -3859,10 +4041,10 @@ Liên kết nguồn: [`../exp/e1.py`](../../exp/e1.py)
   31:     check_mr5,
   32: )
   33: from sut.base import CONFIG_TO_FLAGS, FAULT_CLASS_BY_CONFIG
-  34: 
+  34:
   35: WORKFLOWS: tuple[str, ...] = ("A", "B")
   36: STEP1_AND_3_CONFIGS: tuple[str, ...] = ("full", "-I", "-D", "-P", "-R")
-  37: 
+  37:
   38: E1_TABLE_COLUMNS: tuple[str, ...] = (
   39:     "workflow",
   40:     "config",
@@ -3883,7 +4065,7 @@ Liên kết nguồn: [`../exp/e1.py`](../../exp/e1.py)
   55:     "mean_buffered_ratio",
   56:     "note",
   57: )
-  58: 
+  58:
   59: E1_BY_CUT_COLUMNS: tuple[str, ...] = (
   60:     "workflow",
   61:     "cut_class",
@@ -3894,7 +4076,7 @@ Liên kết nguồn: [`../exp/e1.py`](../../exp/e1.py)
   66:     "mean_save_all_bytes",
   67:     "mean_buffered_ratio",
   68: )
-  69: 
+  69:
   70: E1_CEX_COLUMNS: tuple[str, ...] = (
   71:     "property",
   72:     "workflow",
@@ -3908,18 +4090,18 @@ Liên kết nguồn: [`../exp/e1.py`](../../exp/e1.py)
   80:     "diff_fields",
   81:     "explanation",
   82: )
-  83: 
-  84: 
+  83:
+  84:
   85: @dataclass(frozen=True)
   86: class CounterexampleSpec:
   87:     """Minimal counterexample definition for a core sufficiency property."""
-  88: 
+  88:
   89:     prop_by_workflow: dict[str, str]
   90:     ablation: str
   91:     target_mr: str
   92:     explanation_by_workflow: dict[str, str]
-  93: 
-  94: 
+  93:
+  94:
   95: _COUNTEREXAMPLE_SPECS: tuple[CounterexampleSpec, ...] = (
   96:     CounterexampleSpec(
   97:         prop_by_workflow={"A": "Identity", "B": "Identity"},
@@ -3958,8 +4140,8 @@ Liên kết nguồn: [`../exp/e1.py`](../../exp/e1.py)
  130:         },
  131:     ),
  132: )
- 133: 
- 134: 
+ 133:
+ 134:
  135: def _load_config(config_path: Path) -> dict[str, Any]:
  136:     if not config_path.exists():
  137:         raise FileNotFoundError(f"Config file not found: {config_path}")
@@ -3968,8 +4150,8 @@ Liên kết nguồn: [`../exp/e1.py`](../../exp/e1.py)
  140:     if not isinstance(data, dict):
  141:         raise ValueError(f"Invalid YAML structure in {config_path}")
  142:     return data
- 143: 
- 144: 
+ 143:
+ 144:
  145: def _infer_observed_fault_class(
  146:     config: str,
  147:     diff_fields: set[str],
@@ -4004,8 +4186,8 @@ Liên kết nguồn: [`../exp/e1.py`](../../exp/e1.py)
  176:     ):
  177:         return "data_loss"
  178:     return FAULT_CLASS_BY_CONFIG.get(config, "unknown")
- 179: 
- 180: 
+ 179:
+ 180:
  181: def _select_counterexample_case(
  182:     workflow_id: str,
  183:     inputs: list[dict[str, Any]],
@@ -4022,16 +4204,16 @@ Liên kết nguồn: [`../exp/e1.py`](../../exp/e1.py)
  194:         cuts = {c.cut_k: c.cut_class for c in get_valid_cuts("A", inp)}
  195:         target_k = {"Identity": 1, "Data Dependence": 3, "Multiplicity": 5}[prop_label]
  196:         return idx, inp, target_k, cuts[target_k]
- 197: 
+ 197:
  198:     if workflow_id == "B":
  199:         idx, inp = 0, inputs[0]
  200:         cuts = {c.cut_k: c.cut_class for c in get_valid_cuts("B", inp)}
  201:         target_k = {"Identity": 1, "Step Dependency": 1, "Connectivity": 2, "Multiplicity": 3}[prop_label]
  202:         return idx, inp, target_k, cuts[target_k]
- 203: 
+ 203:
  204:     raise ValueError(f"Unsupported workflow_id: {workflow_id!r}")
- 205: 
- 206: 
+ 205:
+ 206:
  207: def _run_mr_for_counterexample(
  208:     target_mr: str,
  209:     workflow_id: str,
@@ -4048,13 +4230,13 @@ Liên kết nguồn: [`../exp/e1.py`](../../exp/e1.py)
  220:     if target_mr == "MR4":
  221:         return check_mr4(workflow_id, input_data, cut_k, flags=flags, norm_level=norm_level, clock_seed=clock_seed)
  222:     raise ValueError(f"Unsupported counterexample target MR: {target_mr!r}")
- 223: 
- 224: 
+ 223:
+ 224:
  225: def _rewrite_runs_csv_for_e1(out_path: Path, e1_records: list[RunRecord]) -> None:
  226:     """Idempotently replace all ``exp == 'E1'`` rows in ``out_path`` while preserving other experiments."""
  227:     init_runs_csv(out_path, overwrite=False)
  228:     validate_runs_csv_header(out_path)
- 229: 
+ 229:
  230:     preserved_rows: list[list[str]] = []
  231:     with out_path.open("r", newline="", encoding="utf-8") as handle:
  232:         reader = csv.reader(handle)
@@ -4064,25 +4246,25 @@ Liên kết nguồn: [`../exp/e1.py`](../../exp/e1.py)
  236:         for row in reader:
  237:             if row and row[0] != "E1":
  238:                 preserved_rows.append(row)
- 239: 
+ 239:
  240:     with out_path.open("w", newline="", encoding="utf-8") as handle:
  241:         writer = csv.writer(handle)
  242:         writer.writerow(RUNS_CSV_COLUMNS)
  243:         writer.writerows(preserved_rows)
  244:         for rec in e1_records:
  245:             writer.writerow(rec.to_row())
- 246: 
+ 246:
  247:     validate_runs_csv_header(out_path)
- 248: 
- 249: 
+ 248:
+ 249:
  250: def _write_csv(path: Path, columns: tuple[str, ...], rows: list[list[Any]]) -> None:
  251:     path.parent.mkdir(parents=True, exist_ok=True)
  252:     with path.open("w", newline="", encoding="utf-8") as handle:
  253:         writer = csv.writer(handle)
  254:         writer.writerow(columns)
  255:         writer.writerows(rows)
- 256: 
- 257: 
+ 256:
+ 257:
  258: def run_e1(
  259:     config_path: Path,
  260:     runs_out_path: Path,
@@ -4095,17 +4277,17 @@ Liên kết nguồn: [`../exp/e1.py`](../../exp/e1.py)
  267:     n_inputs = int(cfg["e1_random_inputs_per_workflow"])
  268:     norm_level = str(cfg.get("default_norm_level", "N3"))
  269:     noise_level = str(cfg.get("default_noise_level", "Z0"))
- 270: 
+ 270:
  271:     e1_records: list[RunRecord] = []
  272:     summary_rows: list[dict[str, Any]] = []
  273:     by_cut_rows: list[dict[str, Any]] = []
  274:     cex_rows: list[dict[str, Any]] = []
- 275: 
+ 275:
  276:     for wf_idx, workflow_id in enumerate(WORKFLOWS):
  277:         wf_seed = base_seed + wf_idx * 100
  278:         inputs = generate_inputs(workflow_id, n_inputs, seed=wf_seed)
  279:         cut_class_stats: dict[str, list[tuple[int, int, int]]] = defaultdict(list)
- 280: 
+ 280:
  281:         # Steps 1, 3, and 4: full + ablations (-I, -D, -P, -R) across orthogonal MR1, MR3, MR4, MR5
  282:         for cfg_name in STEP1_AND_3_CONFIGS:
  283:             flags = CONFIG_TO_FLAGS[cfg_name]
@@ -4115,20 +4297,20 @@ Liên kết nguồn: [`../exp/e1.py`](../../exp/e1.py)
  287:             mr4_viol = 0
  288:             mr5_viol = 0
  289:             suite_viol = 0
- 290: 
+ 290:
  291:             bk_sizes: list[int] = []
  292:             struct_sizes: list[int] = []
  293:             save_all_sizes: list[int] = []
  294:             struct_ratios: list[float] = []
  295:             buffered_ratios: list[float] = []
  296:             diff_fields_set: set[str] = set()
- 297: 
+ 297:
  298:             for inp_idx, inp in enumerate(inputs):
  299:                 cuts = get_valid_cuts(workflow_id, inp)
  300:                 for cp in cuts:
  301:                     clock_seed = wf_seed + inp_idx * 10 + cp.cut_k
  302:                     n_cuts += 1
- 303: 
+ 303:
  304:                     cut_any_viol = 0
  305:                     for mr_name, checker in (
  306:                         ("MR1", check_mr1),
@@ -4146,7 +4328,7 @@ Liên kết nguồn: [`../exp/e1.py`](../../exp/e1.py)
  318:                             clock_seed=clock_seed,
  319:                         )
  320:                         elapsed_ms = (time.perf_counter() - t0) * 1000.0
- 321: 
+ 321:
  322:                         if mr_name == "MR1":
  323:                             mr1_viol += res.killed
  324:                             bk_sizes.append(res.bk_bytes)
@@ -4164,10 +4346,10 @@ Liên kết nguồn: [`../exp/e1.py`](../../exp/e1.py)
  336:                             mr4_viol += res.killed
  337:                         elif mr_name == "MR5":
  338:                             mr5_viol += res.killed
- 339: 
+ 339:
  340:                         cut_any_viol = max(cut_any_viol, res.killed)
  341:                         diff_fields_set.update(res.diff_fields)
- 342: 
+ 342:
  343:                         e1_records.append(
  344:                             RunRecord(
  345:                                 exp="E1",
@@ -4190,7 +4372,7 @@ Liên kết nguồn: [`../exp/e1.py`](../../exp/e1.py)
  362:                             )
  363:                         )
  364:                     suite_viol += cut_any_viol
- 365: 
+ 365:
  366:             mean_bk = round(sum(bk_sizes) / len(bk_sizes), 2)
  367:             mean_struct = round(sum(struct_sizes) / len(struct_sizes), 2)
  368:             mean_all = round(sum(save_all_sizes) / len(save_all_sizes), 2)
@@ -4247,7 +4429,7 @@ Liên kết nguồn: [`../exp/e1.py`](../../exp/e1.py)
 
 
 ```python
- 402: 
+ 402:
  403:         # Per-cut-class breakdown for B_full (Step 4 transparency)
  404:         ordered_classes = ("start", "middle", "pre-effect", "post-commit")
  405:         for cut_cls in ordered_classes:
@@ -4269,7 +4451,7 @@ Liên kết nguồn: [`../exp/e1.py`](../../exp/e1.py)
  421:                     "mean_buffered_ratio": round(sum(b / a for b, a in zip(bks, alls)) / len(entries), 4),
  422:                 }
  423:             )
- 424: 
+ 424:
  425:         # Step 2: Idempotence lemma (Restore o Save repeated twice)
  426:         idem_cuts = 0
  427:         idem_viol = 0
@@ -4291,7 +4473,7 @@ Liên kết nguồn: [`../exp/e1.py`](../../exp/e1.py)
  443:                     clock_seed=clock_seed,
  444:                 )
  445:                 elapsed_ms = (time.perf_counter() - t0) * 1000.0
- 446: 
+ 446:
  447:                 idem_cuts += 1
  448:                 idem_viol += res.killed
  449:                 idem_bk_sizes.append(res.bk_bytes)
@@ -4300,7 +4482,7 @@ Liên kết nguồn: [`../exp/e1.py`](../../exp/e1.py)
  452:                 idem_struct_ratios.append(res.bk_bytes / res.structural_bytes)
  453:                 idem_buf_ratios.append(res.bk_bytes / res.save_all_bytes)
  454:                 idem_diffs.update(res.diff_fields)
- 455: 
+ 455:
  456:                 e1_records.append(
  457:                     RunRecord(
  458:                         exp="E1",
@@ -4322,7 +4504,7 @@ Liên kết nguồn: [`../exp/e1.py`](../../exp/e1.py)
  474:                         noise_level=noise_level,
  475:                     )
  476:                 )
- 477: 
+ 477:
  478:         summary_rows.append(
  479:             {
  480:                 "workflow": workflow_id,
@@ -4345,25 +4527,25 @@ Liên kết nguồn: [`../exp/e1.py`](../../exp/e1.py)
  497:                 "note": "Restore o Save repeated twice preserves (I,D,P,R) and Obs (MR2 prerequisite)",
  498:             }
  499:         )
- 500: 
+ 500:
  501:         # Step 5: 4 Minimal Counterexamples per workflow
  502:         for spec in _COUNTEREXAMPLE_SPECS:
  503:             prop_label = spec.prop_by_workflow[workflow_id]
  504:             inp_idx, inp, cut_k, cut_class = _select_counterexample_case(workflow_id, inputs, prop_label)
  505:             clock_seed = wf_seed + inp_idx * 10 + cut_k
- 506: 
+ 506:
  507:             t0_full = time.perf_counter()
  508:             res_full = _run_mr_for_counterexample(
  509:                 spec.target_mr, workflow_id, inp, cut_k, CONFIG_TO_FLAGS["full"], norm_level, clock_seed
  510:             )
  511:             ms_full = (time.perf_counter() - t0_full) * 1000.0
- 512: 
+ 512:
  513:             t0_abl = time.perf_counter()
  514:             res_abl = _run_mr_for_counterexample(
  515:                 spec.target_mr, workflow_id, inp, cut_k, CONFIG_TO_FLAGS[spec.ablation], norm_level, clock_seed
  516:             )
  517:             ms_abl = (time.perf_counter() - t0_abl) * 1000.0
- 518: 
+ 518:
  519:             prop_slug = prop_label.lower().replace(" ", "_")
  520:             e1_records.append(
  521:                 RunRecord(
@@ -4407,7 +4589,7 @@ Liên kết nguồn: [`../exp/e1.py`](../../exp/e1.py)
  559:                     noise_level=noise_level,
  560:                 )
  561:             )
- 562: 
+ 562:
  563:             cex_rows.append(
  564:                 {
  565:                     "property": prop_label,
@@ -4423,9 +4605,9 @@ Liên kết nguồn: [`../exp/e1.py`](../../exp/e1.py)
  575:                     "explanation": spec.explanation_by_workflow[workflow_id],
  576:                 }
  577:             )
- 578: 
+ 578:
  579:     _rewrite_runs_csv_for_e1(runs_out_path, e1_records)
- 580: 
+ 580:
  581:     _write_csv(
  582:         tables_dir / "e1.csv",
  583:         E1_TABLE_COLUMNS,
@@ -4441,11 +4623,11 @@ Liên kết nguồn: [`../exp/e1.py`](../../exp/e1.py)
  593:         E1_CEX_COLUMNS,
  594:         [[row[col] for col in E1_CEX_COLUMNS] for row in cex_rows],
  595:     )
- 596: 
+ 596:
  597:     _assert_e1_acceptance(summary_rows, cex_rows)
  598:     return summary_rows, by_cut_rows, cex_rows, len(e1_records)
- 599: 
- 600: 
+ 599:
+ 600:
  601: def _assert_e1_acceptance(
  602:     summary_rows: list[dict[str, Any]],
  603:     cex_rows: list[dict[str, Any]],
@@ -4462,36 +4644,36 @@ Liên kết nguồn: [`../exp/e1.py`](../../exp/e1.py)
  614:             raise AssertionError(f"Invalid structural ratio for {wf}: {full_row['mean_structural_ratio']}")
  615:         if not (0.0 < full_row["mean_buffered_ratio"] <= full_row["mean_structural_ratio"]):
  616:             raise AssertionError(f"Invalid buffered ratio for {wf}: {full_row['mean_buffered_ratio']}")
- 617: 
+ 617:
  618:         if full_row["mr5_violations"] != 0:
  619:             raise AssertionError(f"E1 failed: B_full had MR5 violations on workflow {wf}: {full_row}")
- 620: 
+ 620:
  621:         i_row = next(r for r in summary_rows if r["workflow"] == wf and r["config"] == "-I")
  622:         d_row = next(r for r in summary_rows if r["workflow"] == wf and r["config"] == "-D")
  623:         p_row = next(r for r in summary_rows if r["workflow"] == wf and r["config"] == "-P")
  624:         r_row = next(r for r in summary_rows if r["workflow"] == wf and r["config"] == "-R")
- 625: 
+ 625:
  626:         if i_row["mr1_violations"] != 0 or i_row["mr5_violations"] != 0 or i_row["mr3_violations"] != i_row["n_cuts"]:
  627:             raise AssertionError(f"E1 orthogonality failed for -I on {wf}: {i_row}")
  628:         if "cross_user_restore_allowed" not in i_row["diff_fields_observed"]:
  629:             raise AssertionError(f"E1 -I missing cross_user_restore_allowed on {wf}: {i_row}")
- 630: 
+ 630:
  631:         if d_row["mr1_violations"] <= 0:
  632:             raise AssertionError(f"E1 failed: -D produced 0 MR1 violations on {wf}")
  633:         if p_row["mr1_violations"] <= 0:
  634:             raise AssertionError(f"E1 failed: -P produced 0 MR1 violations on {wf}")
- 635: 
+ 635:
  636:         if r_row["mr1_violations"] != 0 or r_row["mr3_violations"] != 0 or r_row["mr5_violations"] != 0 or r_row["mr4_violations"] != 5:
  637:             raise AssertionError(f"E1 orthogonality failed for -R on {wf}: {r_row}")
- 638: 
+ 638:
  639:     for cex in cex_rows:
  640:         if cex["full_violated"] != 0 or cex["ablated_violated"] != 1:
  641:             raise AssertionError(
  642:                 f"E1 counterexample failed for {cex['property']} ({cex['workflow']}): "
  643:                 f"full={cex['full_violated']}, ablated={cex['ablated_violated']}"
  644:             )
- 645: 
- 646: 
+ 645:
+ 646:
  647: def _print_summary(
  648:     summary_rows: list[dict[str, Any]],
  649:     by_cut_rows: list[dict[str, Any]],
@@ -4532,8 +4714,8 @@ Liên kết nguồn: [`../exp/e1.py`](../../exp/e1.py)
  684:             f"| {cex['ablation']} caught by {cex['target_mr']} "
  685:             f"[full={cex['full_violated']}, abl={cex['ablated_violated']}] diffs={cex['diff_fields']}"
  686:         )
- 687: 
- 688: 
+ 687:
+ 688:
  689: def main() -> None:
  690:     parser = argparse.ArgumentParser(description="Run Experiment E1 (RQ1: Boundary-state sufficiency).")
  691:     parser.add_argument(
@@ -4555,11 +4737,11 @@ Liên kết nguồn: [`../exp/e1.py`](../../exp/e1.py)
  707:         help="Directory for E1 summary CSV tables.",
  708:     )
  709:     args = parser.parse_args()
- 710: 
+ 710:
  711:     summary_rows, by_cut_rows, cex_rows, n_records = run_e1(args.config, args.out, args.tables_dir)
  712:     _print_summary(summary_rows, by_cut_rows, cex_rows, n_records, args.out, args.tables_dir)
- 713: 
- 714: 
+ 713:
+ 714:
  715: if __name__ == "__main__":
  716:     main()
 ```

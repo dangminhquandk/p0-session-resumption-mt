@@ -1,5 +1,11 @@
 # Chương 04. Đầu ra E3 và bộ kiểm thử
 
+## Đồng bộ theo code `426dbca`
+
+E2 dùng Exact McNemar theo cặp mutant, RTK chưa phát hiện nhận điểm phạt 301. E3 lấy trung bình theo seed cho từng mutant rồi ghép 34 cặp để kiểm định. Wilcoxon dùng SciPy `method="auto"`, A12 so mọi cặp chéo hai mẫu, bootstrap 5.000 lần lấy mẫu lại mutant. Holm hiệu chỉnh riêng từng họ chỉ số. Tỷ lệ, AUC và RTK được giữ nguyên độ chính xác đến lúc xuất bảng. Pipeline E3 ghi hai golden S2 ở seed đầu, tương ứng hai workflow; các dòng mutant qua 30 seed là đơn vị đánh giá khác với golden.
+
+Các số liệu trong bảng được đối chiếu với CSV hiện hành. Các đoạn mã có liên kết khoảng dòng được cập nhật theo nguồn hiện tại.
+
 > E3 giữ S1/S2 gốc và bổ sung S1/S2_ctrl ghép slot. S2_ctrl giữ đầu vào, MR, số lần ngắt và seed đồng hồ, chỉ đổi cách chọn điểm cắt. Log có 3.062 dòng cho ba cấu hình qua 30 seed và hai golden. Kết quả AUC kiểm soát 30 seed là 0,9757/0,9707 với Holm p=0,0222 và A12=0,5467.
 
 
@@ -46,16 +52,14 @@ S2 gốc khác S1 đồng thời về đầu vào, MR, số lần ngắt và cá
 | --- | --- | --- | --- | --- | --- | --- |
 | S1 | 5 | 0.8294 | 1.0 | 1.0 | 1.0 | 0.9762 |
 | S2 | 5 | 0.8059 | 0.9059 | 0.9529 | 1.0 | 0.9631 |
-
 | strategy | n_seeds | kr_25 | kr_300 | auc_norm |
 | --- | --- | --- | --- | --- |
 | S1 | 5 | 1.0 | 1.0 | 0.9762 |
 | S2_ctrl | 5 | 0.9471 | 1.0 | 0.97 |
-
 | strategy | n_seeds | kr_25 | kr_300 | auc_norm | seed_auc_std | seed_auc_wins | seed_auc_ties | seed_auc_losses |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | S1 | 30 | 1.0 | 1.0 | 0.9757 | 0.001221 | 20 | 4 | 6 |
-| S2_ctrl | 30 | 0.948 | 1.0 | 0.9707 | 0.006417 | 6 | 4 | 20 |
+| S2_ctrl | 30 | 0.948 | 1.0 | 0.9707 | 0.006418 | 6 | 4 | 20 |
 
 ### Thống kê và đơn vị phân tích
 
@@ -66,29 +70,29 @@ S2 gốc khác S1 đồng thời về đầu vào, MR, số lần ngắt và cá
 | S1 vs S2_ctrl (5 seeds) | kill_rate_50 | 34 | 0.0176 | 0.0 | 0.0412 | 0.33305807 | 0.5441 |
 | S1 vs S2_ctrl (5 seeds) | kill_rate_100 | 34 | 0.0 | -0.1015 | 0.1015 | 1.0 | 0.5 |
 | S1 vs S2_ctrl (5 seeds) | kill_rate_300 | 34 | 0.0 | -0.1015 | 0.1015 | 1.0 | 0.5 |
-| S1 vs S2_ctrl (5 seeds) | auc_norm | 34 | 0.0062 | 0.0012 | 0.0124 | 0.02162057 | 0.5433 |
-| S1 vs S2_ctrl (5 seeds) | mean_rtk | 34 | -1.9588 | -3.8353 | -0.3941 | 0.0350093 | 0.4576 |
+| S1 vs S2_ctrl (5 seeds) | auc_norm | 34 | 0.0062 | 0.0012 | 0.0124 | 0.01874954 | 0.5433 |
+| S1 vs S2_ctrl (5 seeds) | mean_rtk | 34 | -1.9588 | -3.8353 | -0.3941 | 0.01437403 | 0.4576 |
 | S1 vs S2_ctrl (30 seeds) | kill_rate_10 | 34 | 0.0049 | -0.0353 | 0.0471 | 1.0 | 0.5303 |
 | S1 vs S2_ctrl (30 seeds) | kill_rate_25 | 34 | 0.052 | 0.0078 | 0.1069 | 0.15373572 | 0.5735 |
 | S1 vs S2_ctrl (30 seeds) | kill_rate_50 | 34 | 0.0108 | 0.0029 | 0.0216 | 0.15373572 | 0.5735 |
 | S1 vs S2_ctrl (30 seeds) | kill_rate_100 | 34 | 0.0 | -0.1015 | 0.1015 | 1.0 | 0.5 |
 | S1 vs S2_ctrl (30 seeds) | kill_rate_300 | 34 | 0.0 | -0.1015 | 0.1015 | 1.0 | 0.5 |
 | S1 vs S2_ctrl (30 seeds) | auc_norm | 34 | 0.005 | 0.0014 | 0.0091 | 0.02221845 | 0.5467 |
-| S1 vs S2_ctrl (30 seeds) | mean_rtk | 34 | -1.6385 | -2.9797 | -0.5391 | 0.00580723 | 0.4429 |
+| S1 vs S2_ctrl (30 seeds) | mean_rtk | 34 | -1.6382 | -2.9794 | -0.5392 | 0.00580723 | 0.4429 |
 
 Các vector kiểm định ghép cặp có 34 phần tử theo mutant, mỗi phần tử đã tổng hợp trên tập seed tương ứng. Không gọi n=34 trong bảng này là 30 seed độc lập. CI dùng Newcombe khi vector nhị phân, bootstrap ghép cặp 5.000 lần khi không nhị phân. AUC và kill rate ở 300 là họ chỉ tiêu chính, các checkpoint/RTK được hiệu chỉnh trong họ riêng.
 
 Thực nghiệm S1/S2 gốc trên năm seed chưa đạt ý nghĩa sau Holm (p=0,0698). Phân tích 30 seed gốc là hậu nghiệm. Đối chứng S1/S2_ctrl trên 30 seed tăng AUC khoảng 0,0050, Holm p=0,0222 nhưng A12=0,5467, thấp hơn cả ngưỡng xu hướng 0,56. Do đó kết luận là lợi ích phân lớp nhỏ trong tập thí nghiệm.
 
-AUC dùng hình thang qua các checkpoint 10, 25, 50, 100, 300, neo tại (0,0). Trần 0,983333 là đặc tính lưới checkpoint này. Làm tròn theo mutant rồi gộp có thể tạo chênh lệch 0,0001 so với tích phân đường cong trung bình.
+AUC dùng hình thang qua các checkpoint 10, 25, 50, 100, 300, neo tại (0,0). Trần 0,983333 là đặc tính lưới checkpoint này. Code giữ tỷ lệ, AUC và RTK chưa làm tròn để gộp và kiểm định; chỉ làm tròn khi xuất CSV.
 
 ### Chi phí và stress
 
 | strategy | n_seeds | total_test_checks | total_workflow_executions | total_executed_steps | total_save_restore_ops |
 | --- | --- | --- | --- | --- | --- |
-| S1 | 30 | 5321 | 11962 | 53174 | 13986 |
-| S2_ctrl | 30 | 6992 | 15750 | 68641 | 19298 |
-| S2 | 30 | 9968 | 20704 | 88713 | 41420 |
+| S1 | 30 | 5321 | 11962 | 54224 | 16506 |
+| S2_ctrl | 30 | 6992 | 15750 | 69836 | 22710 |
+| S2 | 30 | 9968 | 20704 | 89431 | 42836 |
 
 Harness stress xét đủ MR = B3_ctrl = B3 = 34 > B5 > B4 > B2 > B1 ở 30/30 seed. Đây là thứ hạng kill rate ở ngân sách cuối. AUC/RTK tiếp tục phân biệt các phương pháp cùng đạt 34/34.
 
@@ -115,7 +119,7 @@ make stress-e3
 
 ### B.1 Khối 1 : Khởi Tạo & Kiểm Tra Khóa Cứng Cấu Hình `freeze.yaml`
 
-#### 1. Trích đoạn code gốc ([test_e3.py:L1-L39](../../../tests/test_e3.py#L1-L39))
+#### 1. Trích đoạn code gốc ([test_e3.py:L1–L39](../../../tests/test_e3.py#L1-L39))
 
 
 ```python
@@ -172,7 +176,7 @@ def test_freeze_yaml_schema_and_locked_parameters() -> None:
 
 ### B.2 Khối 2 : Kiểm Thử Bộ Sinh `S2` & Định Lý Tuyến Tính `compute_normalized_auc`
 
-#### 1. Trích đoạn code gốc ([test_e3.py:L41-L74](../../../tests/test_e3.py#L41-L74))
+#### 1. Trích đoạn code gốc ([test_e3.py:L41–L74](../../../tests/test_e3.py#L41-L74))
 
 
 ```python
@@ -221,7 +225,7 @@ def test_compute_normalized_auc_bounds_and_linearity() -> None:
 
 ### B.3 Khối 3 : Kiểm Thử Tích Hợp Toàn Phần `run_e3` — Lũy Đẳng, Đơn Điệu & Bảo Toàn `E1/E2`
 
-#### 1. Trích đoạn code gốc ([test_e3.py:L76-L167](../../../tests/test_e3.py#L76-L167))
+#### 1. Trích đoạn code gốc ([test_e3.py:L76–L167](../../../tests/test_e3.py#L76-L167))
 
 
 ```python
@@ -364,4 +368,4 @@ def test_e3_docs_and_code_hygiene() -> None:
                 assert pat.search(text) is None, f"Forbidden call {pat.pattern} in {py_file}"
 ```
 
-Các test dùng tmp_path để kiểm tra thực nghiệm chạy lại và bảo toàn dòng của E khác. Không đồng nhất việc toàn bộ pytest qua với chứng minh mọi đầu vào đều đúng. Các phản ví dụ mới về oracle tồn kho, unauthorized mutation, retry bù commit bị mất và receipt bị đổi ở Restore lần hai được kiểm tra riêng tại tests/test_review_regressions.py.
+Các test dùng tmp_path để kiểm tra thực nghiệm chạy lại và bảo toàn dòng của E khác. Không đồng nhất việc toàn bộ pytest qua với chứng minh mọi đầu vào đều đúng. Các phản ví dụ mới về oracle tồn kho, unauthorized mutation, retry bù commit bị mất và receipt bị đổi ở Restore lần hai được kiểm tra riêng tại tests/test_audit_regressions.py.

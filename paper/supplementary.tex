@@ -13,6 +13,7 @@
 \newcommand{\code}[1]{\texttt{\scriptsize #1}}
 \setlength{\emergencystretch}{2em}
 
+\renewcommand{\thetable}{S\arabic{table}}
 \begin{document}
 \title{Boundary-State-Guided Metamorphic Testing of Session Resumption in Digital Workflows --- Supplementary Material}
 \titlerunning{Session Resumption MT --- Supplementary Material}
@@ -22,46 +23,42 @@
 \email{author@institution.example}}
 \maketitle
 
-\noindent This companion document provides full formal proofs (S1), a property-by-property related-work matrix (S2), the complete 36-mutant independent specification audit and equivalence proofs (S3), E2 six-metric cost and statistical tables (S4), uncontrolled and controlled E3 tables across 5 and 30 seeds (S5), and the complete 102-combination ($34\times 3$) E4 fault-masking and paired McNemar normalization tables (S6). All numeric tables are generated directly from repository CSV artifacts.
+\noindent This companion document provides full formal proofs (S1), a property-by-property related-work matrix (S2), the complete 36-mutant independent specification audit and equivalence proofs (S3), E2 six-metric cost and statistical tables (S4), uncontrolled and controlled E3 tables across 5 and 30 seeds (S5), and the complete 102-combination ($34\times 3$) E4 fault-masking and paired McNemar normalization tables (S6). Numeric table entries are transcribed from repository CSV artifacts. Pooled E4 counts repeat the same 34 mutants across three noise levels.
 
 \section*{S1. Formal Conditional Sufficiency Proof and Counterexamples}
 \noindent\textbf{Execution configuration.} A multi-step workflow $W$ executes over input $x=(\pi,u,d,\mathit{op\_id})$ where $\pi=(p_1,\dots,p_m)$ is the sequence of step payloads, $u$ is the authenticated user, $d$ is the device, and $\mathit{op\_id}$ is the operation idempotency key. At step index $k\in\{1,\dots,m\}$, the system configuration is $S_k=(\sigma_k,\Sigma_k)$, separating volatile session state $\sigma_k$ from persistent backend state $\Sigma_k$ (submission store or SQLite ledger). Let $j(k)$ be the number of steps completed along the valid execution path up to and including $k$, and $r=m(x)-j(k)$ be the remaining step count.
 
-\noindent\textbf{Boundary schema and equivalence relation.} Fix $N=N_3$. Let $A(S)$ contain the session fields needed for authorization, continuation, and terminal business observation, together with durable business state and deduplication records (abstracting authorized device replacement). Define $S\approx T$ iff $A(S)=A(T)$. Require observational adequacy: there exists a function $g$ on abstract terminal states with $\mathrm{Obs}_{N_3}(S)=g(A(S))$. This obligation ensures soundness (zero false alarms under (O1)--(O3)); because $N_3$ canonicalizes non-empty ID strings, fault-detection completeness additionally relies on the pre-$N_3$ referential and order--ledger invariant checks in \code{sut/inspection.py}.
+\noindent\textbf{Boundary schema and equivalence relation.} Fix $N=N_3$. Let $A(S)$ contain the session fields needed for authorization, continuation, and terminal business observation, together with durable business state and deduplication records (abstracting authorized device replacement). Define $S\approx T$ iff $A(S)=A(T)$. Require observational adequacy: there exists a function $g$ on abstract terminal states with $\mathrm{Obs}_{N_3}(S)=g(A(S))$. This is an explicit obligation on the abstraction and observer, independent of any save/restore implementation; the four boundary blocks alone do not establish it.
 
-\noindent\textbf{Proposition 1 (Conditional Sufficiency).} \emph{Suppose at cut $k\in\mathcal{K}(x)$ with remaining step count $r=m(x)-j(k)$: (O1) authorized $\mathrm{Restore}(\mathrm{Save}(S_k),u,d')$ yields $\widetilde{S}_k$ agreeing with $S_k$ on all session fields of $A(S_k)$; (O2) every remaining step transition $t_s$ is congruent under $\approx$, i.e., $\widetilde{S}\approx S\Rightarrow t_s(\widetilde{S},p_s)\approx t_s(S,p_s)$; and (O3) recovery leaves durable business state $\Sigma_k$ unchanged (balances, stock, receipts). Under observational adequacy, $\mathrm{Obs}_{N_3}(\mathrm{Resume}_k(x,d'))=\mathrm{Obs}_{N_3}(W(x))$.}
+\noindent\textbf{Proposition 1 (Conditional Sufficiency).} \emph{Suppose at cut $k\in\mathcal{K}(x)$ with remaining step count $r=m(x)-j(k)$: (O1) authorized $\mathrm{Restore}(\mathrm{Save}(S_k),u,d')$ yields $\widetilde{S}_k$ agreeing with $S_k$ on all session fields of $A(S_k)$ (while rejecting any $u'\neq u$ on any device without modifying $\Sigma_k$); (O2) every remaining step transition $t_s$ is congruent under $\approx$, i.e., $\widetilde{S}\approx S\Rightarrow t_s(\widetilde{S},p_s)\approx t_s(S,p_s)$; and (O3) recovery leaves durable business state $\Sigma_k$ unchanged (balances, stock, receipts) and never duplicates effects under $\mathit{op\_id}$. Under observational adequacy, $\mathrm{Obs}_{N_3}(\mathrm{Resume}_k(x))=\mathrm{Obs}_{N_3}(W(x))$.}
 
 \noindent\emph{Proof.} By mathematical induction on $r=m(x)-j(k)$. Let $S_k$ be the configuration reached by continuous execution $W(x)$ after completing $j(k)$ steps, and let $\widetilde{S}_k$ be the configuration immediately after $\mathrm{Save}(S_k)$ and authorized $\mathrm{Restore}(B_k,u,d')$. By (O1) and (O3), $\widetilde{S}_k\approx S_k$.
 \begin{itemize}\setlength{\itemsep}{1pt}\setlength{\parskip}{0pt}
-\item \emph{Base case ($r=0$).} Both $W(x)$ and $\mathrm{Resume}_k(x,d')$ have executed all steps on the path; by observational adequacy and $A(\widetilde{S}_k)=A(S_k)$, $\mathrm{Obs}_{N_3}(\widetilde{S}_k)=g(A(\widetilde{S}_k))=g(A(S_k))=\mathrm{Obs}_{N_3}(S_k)$.
-\item \emph{Inductive step ($r>0$).} Assume that for any pair of configurations with $\widetilde{S}\approx S$ and $r-1$ remaining steps, executing the remaining suffix yields identical $\mathrm{Obs}_{N_3}$. Since $\widetilde{S}\approx S$, identical progress cursors and branch flags select the same next step $s$ and payload $p_s$. By (O2), executing $s$ preserves equivalence: $\widetilde{S}'=t_s(\widetilde{S},p_s)\approx t_s(S,p_s)=S'$. Both $\widetilde{S}'$ and $S'$ now have $r-1$ steps remaining, so the induction hypothesis yields $\mathrm{Obs}_{N_3}(\mathrm{Resume}_k(x,d'))=\mathrm{Obs}_{N_3}(W(x))$. $\square$
+\item \emph{Base case ($r=0$).} Both $W(x)$ and $\mathrm{Resume}_k(x)$ have executed all steps on the path; by observational adequacy and $A(\widetilde{S}_k)=A(S_k)$, $\mathrm{Obs}_{N_3}(\widetilde{S}_k)=g(A(\widetilde{S}_k))=g(A(S_k))=\mathrm{Obs}_{N_3}(S_k)$.
+\item \emph{Inductive step ($r>0$).} Assume that for any pair of configurations with $\widetilde{S}\approx S$ and $r-1$ remaining steps, executing the remaining suffix yields identical $\mathrm{Obs}_{N_3}$. Since $\widetilde{S}\approx S$, identical progress cursors and branch flags select the same next step $s$ and payload $p_s$. By (O2), executing $s$ preserves equivalence: $\widetilde{S}'=t_s(\widetilde{S},p_s)\approx t_s(S,p_s)=S'$. If $s$ performs a durable commit or replay, (O2) preserves equivalent durable outcomes and (O3) excludes duplicate recovery effects. Both $\widetilde{S}'$ and $S'$ now have $r-1$ steps remaining, so the induction hypothesis yields $\mathrm{Obs}_{N_3}(\mathrm{Resume}_k(x))=\mathrm{Obs}_{N_3}(W(x))$. $\square$
 \end{itemize}
 
-\noindent\emph{Remark (Extensions to MR3 and MR4).} Proposition~1 establishes MR1 (single-cut continuation) as an abstract congruence lemma over $A(S)$; the four blocks $B_k=(I_k,D_k,P_k,R_k)$ instantiate $A(S)$ empirically (E1). Rejecting any unauthorized caller $u'\neq u$ on any device without modifying $\Sigma_k$ extends (O1) to MR3, while preserving $\mathit{op\_id}$ deduplication under repeated commit replays extends (O3) to MR4 (which is not exercised by single-cut MR1 alone, matching E1's 0/38 MR1 violations under $-R$).
+\noindent\textbf{Corollary 1 (Repeated Cuts for MR2).} \emph{For any non-decreasing cut chain $C=(k_1\le\dots\le k_q)\in\mathcal{K}(x)^q$, if (O1)--(O3) hold at every restored configuration along $C$, then $\mathrm{Obs}_{N_3}(\mathrm{Resume}_C(x))=\mathrm{Obs}_{N_3}(W(x))$.} Proof follows by induction on $q$, removing restores from last cut $k_q$ to first cut $k_1$ via Proposition~1.
 
-\noindent\textbf{Corollary 1 (Repeated Cuts for MR2).} \emph{For any non-decreasing cut chain $C=(k_1\le\dots\le k_q)\subseteq\mathcal{K}(x)$, suppose (O1) and (O3) hold at every cut configuration reached along $C$ and (O2) holds for all steps after $k_1$. Then $\mathrm{Obs}_{N_3}(\mathrm{Resume}_C(x))=\mathrm{Obs}_{N_3}(W(x))$.}
-
-\noindent\emph{Proof.} By forward induction on the cut index $i\in\{1,\dots,q\}$, letting $S_{k_i}$ denote the continuous configuration of $W(x)$ at $k_i$ and $\widehat{S}_{k_i}$ the post-restore configuration of $\mathrm{Resume}_C(x)$ immediately after the $i$-th restore. For $i=1$, (O1) and (O3) at $S_{k_1}$ give $\widehat{S}_{k_1}\approx S_{k_1}$. Assuming $\widehat{S}_{k_{i-1}}\approx S_{k_{i-1}}$, executing the intermediate steps between $k_{i-1}$ and $k_i$ (zero steps if $k_i=k_{i-1}$) yields pre-save configuration $\widetilde{S}_{k_i}\approx S_{k_i}$ by repeated application of (O2). Applying (O1) and (O3) at $\widetilde{S}_{k_i}$ yields $\widehat{S}_{k_i}\approx\widetilde{S}_{k_i}$, hence $\widehat{S}_{k_i}\approx S_{k_i}$ by transitivity of $\approx$. At $i=q$, $\widehat{S}_{k_q}\approx S_{k_q}$, so executing the remaining $m(x)-j(k_q)$ steps preserves $\approx$ by (O2) and yields $\mathrm{Obs}_{N_3}(\mathrm{Resume}_C(x))=\mathrm{Obs}_{N_3}(W(x))$ by observational adequacy. $\square$
-
-\noindent\textbf{Counterexample (Idempotence $\not\Rightarrow$ Sufficiency).} Suppose $\mathrm{Restore}(B,u,d)$ ignores $B$ and overwrites all user payloads with a fixed constant record $D_{\mathrm{const}}$. Then for every snapshot $B$, $\mathrm{Save}(\mathrm{Restore}(\mathrm{Save}(S_k)))=(I_k,D_{\mathrm{const}},P_k,R_k)=\mathrm{Save}(\mathrm{Restore}(B))$, so $\mathrm{Restore}\circ\mathrm{Save}$ is idempotent on the boundary projection. Nevertheless, (O1) fails and $\mathrm{Obs}_{N_3}(\mathrm{Resume}_k(x))\neq\mathrm{Obs}_{N_3}(W(x))$ at a pre-commit cut for every input whose subsequently committed payload differs from $D_{\mathrm{const}}$. Thus idempotence is only a prerequisite check for repeated cuts (MR2), never a proof of preservation.
+\noindent\textbf{Counterexample (Idempotence $\not\Rightarrow$ Sufficiency).} On the boundary projection, let $F(I,D,P,R)=(I,D_{\mathrm{const}},P,R)$ represent a restore/save cycle that replaces payloads by a fixed record. Then $F(F(B))=F(B)$ for every boundary $B$, while (O1) fails whenever $D\neq D_{\mathrm{const}}$. At a pre-commit cut where the replaced payload affects the terminal observation and is not overwritten by later steps, resumed and continuous observations differ. P0 checks idempotence empirically in E1 before MR2 evaluation. Preservation additionally requires the obligations of Proposition~1.
 
 \section*{S2. Property-Level Related Work Matrix}
 \begin{table}[h]
-\caption{Table S1: Explicit mapping between prior work, P0 boundary obligations, metamorphic relations, and empirical evidence.}\label{tab:s1}
+\caption{Explicit mapping between prior work, P0 boundary obligations, metamorphic relations, and empirical evidence.}\label{tab:s1}
 \scriptsize
 \renewcommand{\arraystretch}{0.88}
 \setlength{\tabcolsep}{2.5pt}
 \centering
 \begin{tabular}{@{}L{2.25cm} L{2.85cm} L{2.55cm} L{1.45cm} L{2.35cm}@{}}
 \toprule
-Obligation & Prior Work Coverage & Added in P0 & Realized by & Empirical Proof\\
+Obligation & Prior Work Coverage & Added in P0 & Realized by & Empirical Evidence\\
 \midrule
 Prefix continuation & Intermittent computing (Surbatovich et al.\ OOPSLA'20; Dahiya \& Bansal VMCAI'18) & User-init.\ multi-step cuts over $B_k=(I,D,P,R)$ & MR1, MR2 & E1: 0/38 golden; E2: $-$3 kills w/o MR2\\
-Exactly-once effects & Resume contracts (Khan arXiv'26, unreviewed); Temporal/DBOS crash replay & Resumed $\mathit{op\_id}$ replay on durable store/ledger & MR4 & E1: $-$R fails 10/10 post-commit; E2: $-$8 kills w/o MR4\\
-UI data preservation & Mobile lifecycle detectors (Shan'16, Riganelli'19/'20, Guo'22) & Persistent $\Sigma$, foreign keys, branch flag $P_k$ & MR1 ($D,P$) & E2: B2 misses 19/34 mutants\\
-Identity \& device auth. & Not covered in checkpoint or DLD suites & Ownership enforcement ($I_k$) on alt.\ device / other user & MR3 & E1: $-$I fails 38/38; E2: $-$4 kills w/o MR3\\
-Deserialization order & Not covered & RFC 8259 JSON key-order invariance & MR5 & E2: $-$1 kill (\code{M15\_A}) w/o MR5\\
-Cut selection \& noise & Random/heuristic cuts; noisy UI diffs & Class-stratified $S_1$ and cumulative $N_3$ & $S_1$, $N_3$ & E3: $\Delta$AUC=+0.0050, 5.3$\times$ lower SD; E4: 0/102 masked\\
+Exactly-once effects & Resume contracts (Khan arXiv'26, unreviewed); Temporal/DBOS durable recovery & Resumed $\mathit{op\_id}$ replay on durable store/ledger & MR4 & E1: $-$R fails 10/10 post-commit; E2: $-$8 kills w/o MR4\\
+UI data preservation & Mobile state analyses/detectors and benchmark (Shan'16, Riganelli'19/'20, Guo'22) & Persistent $\Sigma$, foreign keys, branch flag $P_k$ & MR1 ($D,P$) & E2: B2 misses 19/34 mutants\\
+Identity \& device auth. & No corresponding ownership test identified in cited studies & Ownership enforcement ($I_k$) on alt.\ device / other user & MR3 & E1: $-$I fails 38/38; E2: $-$4 kills w/o MR3\\
+Deserialization order & No corresponding test identified & RFC 8259 JSON key-order invariance & MR5 & E2: $-$1 kill (\code{M15\_A}) w/o MR5\\
+Cut selection \& noise & Random/heuristic cuts; noisy UI diffs & Class-stratified $S_1$ and cumulative $N_3$ & $S_1$, $N_3$ & E3: $\Delta$AUC=+0.0050, SD 0.0012 vs.\ 0.0064; E4: 0/102 masked\\
 \bottomrule
 \end{tabular}
 \end{table}
@@ -73,7 +70,7 @@ All 36 mutants were audited by \code{mut/independent\_oracle.py} (zero \code{mr.
 \scriptsize
 \setlength{\tabcolsep}{2.2pt}
 \begin{longtable}{@{}l c l l l L{2.35cm} L{2.45cm}@{}}
-\caption{Table S2: Complete 36-mutant independent audit (\code{tables/mutants\_independent\_audit.csv}).}\label{tab:s2}\\
+\caption{Complete 36-mutant independent audit (\code{tables/mutants\_independent\_audit.csv}).}\label{tab:s2}\\
 \toprule
 ID & WF & Class & Status & Spec (MR) & Witness (in/cut; diffs) & Origin / Source\\
 \midrule
@@ -91,11 +88,11 @@ M02\_\allowbreak{}A & A & data & faulty & CONT\_\allowbreak{}1 (MR1) & in=0, k=3
 M02\_\allowbreak{}A\_\allowbreak{}eq & A & data & equiv. & --- & 0/200 fresh inputs & Op.\ M02\\
 M03\_\allowbreak{}B & B & data & faulty & CONT\_\allowbreak{}1 (MR1) & in=0, k=2; customer\_\allowbreak{}balance (+3) & Op.\ M03\\
 M04\_\allowbreak{}A & A & identity & faulty & AUTH (MR3) & in=0, k=1; owner & Op.\ M04\\
-M04\_\allowbreak{}B & B & identity & faulty & AUTH (MR3) & in=0, k=1; cross\_\allowbreak{}user\_\allowbreak{}restore\_\allowbreak{}allowed & Op.\ M04\\
+M04\_\allowbreak{}B & B & identity & faulty & AUTH (MR3) & in=0, k=1; cross\_\allowbreak{}user\_\allowbreak{}restore\_\allowbreak{}allowed (+0) & Op.\ M04\\
 M05\_\allowbreak{}A & A & identity & faulty & IDEMP (MR4) & in=0, k=5; submission\_\allowbreak{}ids (+1) & Op.\ M05\\
 M05\_\allowbreak{}B & B & identity & faulty & IDEMP (MR4) & in=0, k=3; customer\_\allowbreak{}balance (+4) & Op.\ M05\\
-M06\_\allowbreak{}A & A & identity & faulty & AUTH (MR3) & in=0, k=1; cross\_\allowbreak{}user\_\allowbreak{}restore\_\allowbreak{}allowed & Op.\ M06\\
-M06\_\allowbreak{}B & B & identity & faulty & AUTH (MR3) & in=0, k=1; alt\_\allowbreak{}device\_\allowbreak{}restore\_\allowbreak{}rejected & Op.\ M06\\
+M06\_\allowbreak{}A & A & identity & faulty & AUTH (MR3) & in=0, k=1; cross\_\allowbreak{}user\_\allowbreak{}restore\_\allowbreak{}allowed (+0) & Op.\ M06\\
+M06\_\allowbreak{}B & B & identity & faulty & AUTH (MR3) & in=0, k=1; alt\_\allowbreak{}device\_\allowbreak{}restore\_\allowbreak{}rejected (+0) & Op.\ M06\\
 M07\_\allowbreak{}A & A & step & faulty & CONT\_\allowbreak{}1 (MR1) & in=0, k=1; current\_\allowbreak{}step (+6) & Op.\ M07\\
 M08\_\allowbreak{}A & A & step & faulty & CONT\_\allowbreak{}1 (MR1) & in=0, k=3; declared, unordered\_\allowbreak{}tags & Op.\ M08\\
 M09\_\allowbreak{}B & B & step & faulty & CONT\_\allowbreak{}1 (MR1) & in=0, k=2; confirmed (+3) & Op.\ M09\\
@@ -129,15 +126,18 @@ P06 & B & pattern* & faulty & CONT\_\allowbreak{}2 (MR2) & in=0, k=1,2; confirme
 \item \textbf{\code{M18\_B\_eq} (Workflow B, \code{schema\_expiry\_atomicity}):} \code{\_M18BEqWorkflowB} injects only the benign key \code{snapshot['schema\_version']=1} inside \code{save()}. \code{WorkflowB.restore()} reads exclusively keys \code{\{'I','D','P','R'\}} and ignores unknown keys, leaving all session fields, \code{SQLiteLedger} rows, and observations $\mathrm{Obs}_{N_3}$ bit-identical to golden \code{WorkflowB} (verified 0/50 screening + 0/200 fresh stress violations).
 \end{itemize}
 
+\noindent In Table S5, RTK is negated so larger values indicate better performance. The reported difference is baseline RTK minus MR RTK.
+
 \section*{S4. E2 Six-Metric Cost, Ablations, and Exact McNemar Statistics}
+\setcounter{table}{3}
 \begin{table}[h]
-\caption{Table S4: E2 six execution-cost metrics over 34 valid mutants (\code{tables/e2\_cost\_comparison.csv}; RTK is mean/median over killed mutants only---penalized RTK in Table~S5).}\label{tab:s4}
+\caption{E2 six execution-cost metrics over 34 valid mutants (\code{tables/e2\_cost\_comparison.csv}).}\label{tab:s4}
 \scriptsize
 \setlength{\tabcolsep}{2.3pt}
 \centering
 \begin{tabular}{@{}l r r r r r r r r r r r@{}}
 \toprule
-Cfg & Kill & Chks & WF Ex. & Steps & Save & Rest. & S/R & Time(ms) & RTK(k) & WF/c & S/R/c\\
+Cfg & Kill & Chks & WF Ex. & Steps & Save & Rest. & S/R & Time(ms) & RTK & WF/c & S/R/c\\
 \midrule
 MR & 34/34 & 178 & 400 & 1813 & 231 & 315 & 546 & 103.6 & 5.24/3.0 & 2.25 & 3.07\\
 B1 & 0/34 & 1700 & 3400 & 14600 & 0 & 0 & 0 & 454.9 & --- & 2.00 & 0.00\\
@@ -149,7 +149,7 @@ B5 & 21/34 & 3928 & 3928 & 16819 & 7906 & 7906 & 15812 & 915.4 & 1.33/1.0 & 1.00
 \end{table}
 
 \begin{table}[h]
-\caption{Table S5: E2 paired statistical comparisons (\code{tables/e2\_stats.csv}; two-sided Exact McNemar for binary \code{kill\_rate}, paired Wilcoxon on negated failure-penalized $-$RTK so higher is better; MR vs.\ B5 has $\hat{A}_{12}=0.4857$ alongside $p_{\mathrm{Holm}}=0.0340$ because B5 is faster on 21 shared kills while penalized $-$301 on 13 survivors).}\label{tab:s5}
+\caption{E2 paired statistical comparisons (\code{tables/e2\_stats.csv}; Exact McNemar for binary \code{kill\_rate}, paired Wilcoxon for negated failure-penalized RTK).}\label{tab:s5}
 \scriptsize
 \setlength{\tabcolsep}{1.8pt}
 \centering
@@ -172,8 +172,10 @@ MR vs B5 & penalized RTK & Wilcoxon & -5.24 & -115.91 & 110.68 & [66.91,161.82] 
 \noindent\textbf{MR Ablation Summary (\code{tables/e2\_mr\_ablation.csv}):} MR (drop none): 34/34 (lost 0); MR\_\allowbreak{}no\_\allowbreak{}MR2 (drop MR2): 31/34 (lost 3); MR\_\allowbreak{}no\_\allowbreak{}MR3 (drop MR3): 30/34 (lost 4); MR\_\allowbreak{}no\_\allowbreak{}MR4 (drop MR4): 26/34 (lost 8); MR\_\allowbreak{}no\_\allowbreak{}MR5 (drop MR5): 33/34 (lost 1); B4 (drop MR2;MR3;MR4;MR5): 18/34 (lost 16).
 
 \section*{S5. E3 Uncontrolled and Controlled 5- and 30-Seed Results}
+Inference pairs 34 per-mutant summaries after averaging seeds. Wilcoxon rounds paired differences to 12 decimals before SciPy method=auto, A12 compares all cross-sample pairs, and 5,000 bootstrap replicates resample mutant pairs. Holm families separate the primary AUC/final-rate metrics from checkpoint/RTK metrics. Bootstrap mean-difference intervals and signed-rank tests target different quantities. The pipeline checks golden S2 on both workflows at the first seed. The 30-seed controlled AUC comparison has 8 improved and 26 tied mutant summaries.
+
 \begin{table}[h]
-\caption{Table S6: E3 kill rates, AUC, seed dispersion, and RTK for S1, S2\_ctrl (1-to-1 matched), and S2/B3 (uncontrolled). In W/T/L, S1 is shown vs.\ S2\_ctrl (27/0/3 vs.\ S2/B3); S2\_ctrl and S2/B3 are shown vs.\ S1.}\label{tab:s6}
+\caption{E3 kill rates, AUC, seed dispersion, and RTK for S1, S2\_ctrl (1-to-1 matched), and S2/B3 (uncontrolled).}\label{tab:s6}
 \scriptsize
 \setlength{\tabcolsep}{1.6pt}
 \centering
@@ -192,7 +194,7 @@ S2/B3 (30 post-hoc) & 0.7784 & 0.8873 & 0.9539 & 0.9912 & 1.0000 & 0.9571 & 0.01
 \end{table}
 
 \begin{table}[h]
-\caption{Table S7: Controlled E3 paired statistics (\code{tables/e3\_controlled\_stats.csv}; primary Holm family $m=2$ on $\{\text{kr@300},\text{auc\_norm}\}$; separate exploratory Holm family $m=5$ on $\{\text{kr@10},\text{kr@25},\text{kr@50},\text{kr@100},\text{mean\_rtk}\}$ with omitted kr@10/kr@100 included in Holm; for \code{mean\_rtk}, lower is better so $\hat{A}_{12}<0.5$ favors S1, i.e., $1-\hat{A}_{12}=0.5571$ on 30 seeds; binary \code{kill\_rate\_300} uses $n=34$ Newcombe CI, others use 5,000-bootstrap CI).}\label{tab:s7}
+\caption{Controlled E3 paired statistics (\code{tables/e3\_controlled\_stats.csv}) and 30-seed cost (\code{tables/e3\_cost\_comparison.csv}).}\label{tab:s7}
 \scriptsize
 \setlength{\tabcolsep}{2.2pt}
 \centering
@@ -203,8 +205,8 @@ Comparison & Metric & S1 & S2\_ctrl & $\Delta$ & 95\% CI & $W$ & $p_{\mathrm{Hol
 5 seeds & kill\_\allowbreak{}rate\_\allowbreak{}25 & 1.0000 & 0.9471 & 0.0529 & [0.0000,0.1235] & 0.0 & 0.3331 & 0.5441\\
 5 seeds & kill\_\allowbreak{}rate\_\allowbreak{}50 & 1.0000 & 0.9824 & 0.0176 & [0.0000,0.0412] & 0.0 & 0.3331 & 0.5441\\
 5 seeds & kill\_\allowbreak{}rate\_\allowbreak{}300 & 1.0000 & 1.0000 & 0.0000 & [-0.1015,0.1015] & 0.0 & 1.0000 & 0.5000\\
-5 seeds & auc\_\allowbreak{}norm & 0.9762 & 0.9700 & 0.0062 & [0.0012,0.0124] & 0.0 & 0.0188 & 0.5433\\
-5 seeds & mean\_\allowbreak{}rtk & 5.1882 & 7.1471 & -1.9588 & [-3.8353,-0.3941] & 69.5 & 0.0350 & 0.4576\\
+5 seeds & auc\_\allowbreak{}norm & 0.9762 & 0.9700 & 0.0062 & [0.0012,0.0124] & 0.0 & 0.0187 & 0.5433\\
+5 seeds & mean\_\allowbreak{}rtk & 5.1882 & 7.1471 & -1.9588 & [-3.8353,-0.3941] & 59.0 & 0.0144 & 0.4576\\
 30 seeds & kill\_\allowbreak{}rate\_\allowbreak{}25 & 1.0000 & 0.9480 & 0.0520 & [0.0078,0.1069] & 0.0 & 0.1537 & 0.5735\\
 30 seeds & kill\_\allowbreak{}rate\_\allowbreak{}50 & 1.0000 & 0.9892 & 0.0108 & [0.0029,0.0216] & 0.0 & 0.1537 & 0.5735\\
 30 seeds & kill\_\allowbreak{}rate\_\allowbreak{}300 & 1.0000 & 1.0000 & 0.0000 & [-0.1015,0.1015] & 0.0 & 1.0000 & 0.5000\\
@@ -214,17 +216,19 @@ Comparison & Metric & S1 & S2\_ctrl & $\Delta$ & 95\% CI & $W$ & $p_{\mathrm{Hol
 \end{tabular}
 \end{table}
 
-\noindent\textbf{30-Seed Cost Totals (\code{tables/e3\_cost\_comparison.csv}):} S1: 5321 checks, 11962 wf execs, 54224 steps, 16506 S/R, 2554.5 ms; S2\_\allowbreak{}ctrl: 6992 checks, 15750 wf execs, 69836 steps, 22710 S/R, 3185.2 ms; S2: 9968 checks, 20704 wf execs, 89431 steps, 42836 S/R, 4438.3 ms.
+\noindent\textbf{30-Seed Cost Totals:} S1: 5321 checks, 11962 wf execs, 54224 steps, 16506 S/R, 2554.5 ms; S2\_\allowbreak{}ctrl: 6992 checks, 15750 wf execs, 69836 steps, 22710 S/R, 3185.2 ms; S2: 9968 checks, 20704 wf execs, 89431 steps, 42836 S/R, 4438.3 ms.
 
 \section*{S6. E4 102-Cell Fault-Masking Summary and Paired McNemar Tests}
+\noindent $^*$Nominal intervals reproduce the frozen CSV calculation. Repeated mutants and reused inputs and schedules limit the independence assumption; schedule-level intervals and p-values are nominal. ALL-row intervals are provided for provenance only. Each safety combination stops at its first confirmed witness. The 10.4\% DLD reference has a per-app denominator and supports no inferential comparison with P0 golden-schedule rates.
+
 \begin{table}[h]
-\caption{Table S8: E4 fault-masking summary across all 102 combinations (\code{tables/e4\_masking\_summary.csv}). Note: ALL ($n=102$) and pooled Golden FA (0/1,200) repeat the same 34 mutants and 400 schedules across $Z_0$--$Z_2$ (clustered Wilson CIs; independent per-level upper bounds are 0.1015 and 0.0095).}\label{tab:s8}
+\caption{E4 fault-masking summary across all 102 combinations (\code{tables/e4\_masking\_summary.csv}).}\label{tab:s8}
 \scriptsize
 \setlength{\tabcolsep}{2.6pt}
 \centering
 \begin{tabular}{@{}l r r r r l r l@{}}
 \toprule
-Noise & $n$ & Genuine & Masked & Mask Rate & Wilson 95\% CI & $N_0$ Polluted & Golden FA (95\% CI)\\
+Noise & $n$ & Genuine & Masked & Mask Rate & Wilson CI$^*$ & $N_0$ Polluted & Golden FA (CI$^*$)\\
 \midrule
 Z0 & 34 & 34 & 0 & 0.0000 & [0.0000,0.1015] & 34 & 0.0000 [0.0000,0.0095]\\
 Z1 & 34 & 34 & 0 & 0.0000 & [0.0000,0.1015] & 34 & 0.0000 [0.0000,0.0095]\\
@@ -235,7 +239,7 @@ ALL & 102 & 102 & 0 & 0.0000 & [0.0000,0.0363] & 102 & 0.0000 [0.0000,0.0032]\\
 \end{table}
 
 \begin{table}[h]
-\caption{Table S9: Key paired one-sided (reduction) Exact McNemar comparisons in E4 ($N_0\!\to\!N_3$ and $Z_2$ leave-one-out ablation).}\label{tab:s9}
+\caption{Key paired Exact McNemar comparisons in E4 ($N_0\!\to\!N_3$ and $Z_2$ leave-one-out ablation).}\label{tab:s9}
 \scriptsize
 \setlength{\tabcolsep}{2.4pt}
 \centering
@@ -265,7 +269,7 @@ B2 Z2: N3\_\allowbreak{}no\_\allowbreak{}unordered vs N3 & 51 & 0 & 51/0 & 0.127
 \scriptsize
 \setlength{\tabcolsep}{2.0pt}
 \begin{longtable}{@{}l c l r r l c c@{}}
-\caption{Table S10: Complete 102-combination E4 fault-masking matrix (\code{tables/e4\_safety\_check.csv}).}\label{tab:s10}\\
+\caption{Complete 102-combination E4 fault-masking matrix (\code{tables/e4\_safety\_check.csv}).}\label{tab:s10}\\
 \toprule
 Mutant & $Z$ & Class & $N_0$ RTK & $N_3$ RTK & $N_3$ Diff Fields & Gold FA & Masked\\
 \midrule
@@ -286,7 +290,7 @@ M04\_\allowbreak{}B & Z0 & identity & 1 & 4 & cross\_\allowbreak{}user\_\allowbr
 M05\_\allowbreak{}A & Z0 & identity & 1 & 12 & submission\_\allowbreak{}ids (+1) & 0 & 0\\
 M05\_\allowbreak{}B & Z0 & identity & 1 & 9 & customer\_\allowbreak{}balance (+4) & 0 & 0\\
 M06\_\allowbreak{}A & Z0 & identity & 1 & 5 & cross\_\allowbreak{}user\_\allowbreak{}restore\_\allowbreak{}allowed & 0 & 0\\
-M06\_\allowbreak{}B & Z0 & identity & 1 & 4 & alt\_\allowbreak{}device\_\allowbreak{}restore\_\allowbreak{}rejected & 0 & 0\\
+M06\_\allowbreak{}B & Z0 & identity & 1 & 4 & alt\_\allowbreak{}device\_\allowbreak{}restore\_\allowbreak{}rejected (+0) & 0 & 0\\
 M07\_\allowbreak{}A & Z0 & step\_\allowbreak{}offset & 1 & 1 & current\_\allowbreak{}step (+6) & 0 & 0\\
 M08\_\allowbreak{}A & Z0 & step\_\allowbreak{}offset & 1 & 1 & dependents, unordered\_\allowbreak{}tags & 0 & 0\\
 M09\_\allowbreak{}B & Z0 & step\_\allowbreak{}offset & 1 & 2 & confirmed (+3) & 0 & 0\\
@@ -320,7 +324,7 @@ M04\_\allowbreak{}B & Z1 & identity & 1 & 4 & cross\_\allowbreak{}user\_\allowbr
 M05\_\allowbreak{}A & Z1 & identity & 1 & 12 & submission\_\allowbreak{}ids (+1) & 0 & 0\\
 M05\_\allowbreak{}B & Z1 & identity & 1 & 9 & customer\_\allowbreak{}balance (+4) & 0 & 0\\
 M06\_\allowbreak{}A & Z1 & identity & 1 & 5 & cross\_\allowbreak{}user\_\allowbreak{}restore\_\allowbreak{}allowed & 0 & 0\\
-M06\_\allowbreak{}B & Z1 & identity & 1 & 4 & alt\_\allowbreak{}device\_\allowbreak{}restore\_\allowbreak{}rejected & 0 & 0\\
+M06\_\allowbreak{}B & Z1 & identity & 1 & 4 & alt\_\allowbreak{}device\_\allowbreak{}restore\_\allowbreak{}rejected (+0) & 0 & 0\\
 M07\_\allowbreak{}A & Z1 & step\_\allowbreak{}offset & 1 & 1 & current\_\allowbreak{}step (+6) & 0 & 0\\
 M08\_\allowbreak{}A & Z1 & step\_\allowbreak{}offset & 1 & 1 & dependents, unordered\_\allowbreak{}tags & 0 & 0\\
 M09\_\allowbreak{}B & Z1 & step\_\allowbreak{}offset & 1 & 2 & confirmed (+3) & 0 & 0\\
@@ -354,7 +358,7 @@ M04\_\allowbreak{}B & Z2 & identity & 1 & 4 & cross\_\allowbreak{}user\_\allowbr
 M05\_\allowbreak{}A & Z2 & identity & 1 & 12 & submission\_\allowbreak{}ids (+1) & 0 & 0\\
 M05\_\allowbreak{}B & Z2 & identity & 1 & 9 & customer\_\allowbreak{}balance (+4) & 0 & 0\\
 M06\_\allowbreak{}A & Z2 & identity & 1 & 5 & cross\_\allowbreak{}user\_\allowbreak{}restore\_\allowbreak{}allowed & 0 & 0\\
-M06\_\allowbreak{}B & Z2 & identity & 1 & 4 & alt\_\allowbreak{}device\_\allowbreak{}restore\_\allowbreak{}rejected & 0 & 0\\
+M06\_\allowbreak{}B & Z2 & identity & 1 & 4 & alt\_\allowbreak{}device\_\allowbreak{}restore\_\allowbreak{}rejected (+0) & 0 & 0\\
 M07\_\allowbreak{}A & Z2 & step\_\allowbreak{}offset & 1 & 1 & current\_\allowbreak{}step (+6) & 0 & 0\\
 M08\_\allowbreak{}A & Z2 & step\_\allowbreak{}offset & 1 & 1 & dependents, unordered\_\allowbreak{}tags & 0 & 0\\
 M09\_\allowbreak{}B & Z2 & step\_\allowbreak{}offset & 1 & 2 & confirmed (+3) & 0 & 0\\

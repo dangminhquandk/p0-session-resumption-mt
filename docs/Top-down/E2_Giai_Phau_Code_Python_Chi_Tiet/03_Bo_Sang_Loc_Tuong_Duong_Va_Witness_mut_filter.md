@@ -1,6 +1,16 @@
 # Chương 03: Bộ Sàng Lọc Đột Biến Tương Đương & Kiểm Chứng Bằng Chứng Tiêu Diệt — Giải Phẫu `mut/filter.py` 
 
-> E2 dùng ground truth độc lập cho 36 mutant, giữ 34 có lỗi và loại hai trường hợp có lập luận tương đương. Năm cấu hình chính là MR, B1, B2, B4 và B5, cộng bốn cấu hình ablation. Log có 316 dòng. Kill rate dùng Exact McNemar ghép cặp. RTK chưa phát hiện dùng điểm phạt 301, được gọi rõ là runs_to_kill_penalized.
+## Đồng bộ theo code `426dbca`
+
+Trước chuẩn hóa, [`sut/inspection.py`](../../../sut/inspection.py) chụp trạng thái bền vững và kiểm tra hai chiều order–ledger, chủ thể, số tiền, trạng thái xác nhận và tham chiếu ID. ID sai kiểu và danh sách ID null được trả thành diff. [`mr/normalize.py`](../../../mr/normalize.py) giữ ID sai kiểu để comparator JSON phân biệt boolean với số. N3 vẫn gán nhãn ID trong từng quan sát sau lớp kiểm tra này.
+
+MR3 thử user khác trên ba thiết bị original/alt/other và so backend trước/sau. MR4 và hợp đồng IDEMP gọi hai `replay_effect()` liên tiếp rồi so trạng thái trước/sau với tham chiếu. Các checker kiểm tra kết thúc workflow. [`mut/independent_oracle.py`](../../../mut/independent_oracle.py) duyệt cả chuỗi hai và ba cut phân biệt. Oracle dùng đặc tả riêng và cùng một số helper chuẩn hóa/kiểm tra bền vững với MR.
+
+E2 dùng Exact McNemar theo cặp mutant, RTK chưa phát hiện nhận điểm phạt 301. E3 lấy trung bình theo seed cho từng mutant rồi ghép 34 cặp để kiểm định. Wilcoxon dùng SciPy `method="auto"`, A12 so mọi cặp chéo hai mẫu, bootstrap 5.000 lần lấy mẫu lại mutant. Holm hiệu chỉnh riêng từng họ chỉ số. Tỷ lệ, AUC và RTK được giữ nguyên độ chính xác đến lúc xuất bảng. Pipeline E3 ghi hai golden S2 ở seed đầu, tương ứng hai workflow; các dòng mutant qua 30 seed là đơn vị đánh giá khác với golden.
+
+Các số liệu trong bảng được đối chiếu với CSV hiện hành. Các đoạn mã có liên kết khoảng dòng được cập nhật theo nguồn hiện tại.
+
+> E2 dùng ground truth từ oracle đặc tả cài riêng cho 36 mutant, giữ 34 có lỗi và loại hai trường hợp có lập luận tương đương. Năm cấu hình chính là MR, B1, B2, B4 và B5, cộng bốn cấu hình ablation. Log có 316 dòng. Kill rate dùng Exact McNemar ghép cặp. RTK chưa phát hiện dùng điểm phạt 301, được gọi rõ là runs_to_kill_penalized.
 
 
 Đọc kèm [Chương 03a về oracle độc lập](03a_Oracle_Dac_Ta_Doc_Lap_va_Reference.md) để theo luồng SPEC và mô hình tham chiếu hiện tại.
@@ -8,7 +18,7 @@
 
 ---
 
-## Tổng quan cấu trúc 264 dòng của `mut/filter.py`
+## Tổng quan cấu trúc 290 dòng của `mut/filter.py`
 
 | source | component | purpose |
 | --- | --- | --- |
@@ -16,15 +26,15 @@
 | [L36–L71](../../../mut/filter.py#L36-L71) | `MutantManifestRow` | Screening outcome and witness record for a single mutant. |
 | [L74–L76](../../../mut/filter.py#L74-L76) | `get_all_mutants` | Return the full pool of 36 mutants (30 generated M01-M21 + 6 pattern P01-P06). |
 | [L79–L138](../../../mut/filter.py#L79-L138) | `find_witness_for_mutant` | Chẩn đoán B1/MR, không quyết định mẫu đánh giá. |
-| [L149–L169](../../../mut/filter.py#L149-L169) | `verify_manifest_witnesses` | Kiểm tra lại witness bằng đặc tả độc lập. |
-| [L172–L264](../../../mut/filter.py#L172-L264) | `screen_all_mutants` | Chọn mẫu bằng oracle độc lập và yêu cầu giải thích ngữ nghĩa khi loại mutant. |
+| [L149–L185](../../../mut/filter.py#L149-L185) | `verify_manifest_witnesses` | Kiểm tra lại witness bằng đặc tả độc lập. |
+| [L188–L290](../../../mut/filter.py#L188-L290) | `screen_all_mutants` | Chọn mẫu bằng oracle độc lập và yêu cầu giải thích ngữ nghĩa khi loại mutant. |
 
 
 ---
 
 ## Khối 1 : Khai báo Docstring, Thư Viện Import & Schema 14 Cột Biên Bản (`MANIFEST_COLUMNS`)
 
-### 1. Trích đoạn code gốc ([mut/filter.py:L1-L34](../../../mut/filter.py#L1-L34))
+### 1. Trích đoạn code gốc ([mut/filter.py:L1–L34](../../../mut/filter.py#L1-L34))
 
 
 ```python
@@ -78,7 +88,7 @@ MANIFEST_COLUMNS: tuple[str, ...] = (
 
 ## Khối 2 : Lớp Dữ Liệu Biên Bản (`MutantManifestRow`) & Hàm Gom Bể 36 Mutant (`get_all_mutants`)
 
-### 1. Trích đoạn code gốc ([mut/filter.py:L36-L77](../../../mut/filter.py#L36-L77))
+### 1. Trích đoạn code gốc ([mut/filter.py:L36–L77](../../../mut/filter.py#L36-L77))
 
 
 ```python
@@ -140,7 +150,7 @@ def get_all_mutants() -> list[MutantSpec]:
 
 ## Khối 3 : Phễu Dò Tìm Bằng Chứng Tiêu Diệt 3 Tầng Cho Một Mutant (`find_witness_for_mutant`)
 
-### 1. Trích đoạn code gốc ([mut/filter.py:L79-L139](../../../mut/filter.py#L79-L139))
+### 1. Trích đoạn code gốc ([mut/filter.py:L79–L139](../../../mut/filter.py#L79-L139))
 
 
 ```python
@@ -235,7 +245,7 @@ $$\binom{K}{2} = \frac{K(K - 1)}{2}$$
 
 ## Khối 4 : Bộ Phát Lại Kiểm Chứng Độc Lập (`_SINGLE_CUT_CHECKERS` & `verify_manifest_witnesses`)
 
-### 1. Trích đoạn code gốc ([mut/filter.py:L141-L170](../../../mut/filter.py#L141-L170))
+### 1. Trích đoạn code gốc ([mut/filter.py:L141–L186](../../../mut/filter.py#L141-L186))
 
 
 ```python
@@ -256,18 +266,34 @@ def verify_manifest_witnesses(
 ) -> None:
     """Replay every valid witness and verify removed candidates yield 0 kills across screening inputs."""
     from mut.independent_oracle import find_independent_witness
+
     specs = {m.mutant_id: m for m in pool}
-    labels = {"SPEC_CONT_1":"MR1", "SPEC_CONT_2":"MR2", "SPEC_AUTH":"MR3", "SPEC_IDEMP":"MR4", "SPEC_JSON":"MR5"}
+    labels = {
+        "SPEC_CONT_1": "MR1",
+        "SPEC_CONT_2": "MR2",
+        "SPEC_AUTH": "MR3",
+        "SPEC_IDEMP": "MR4",
+        "SPEC_JSON": "MR5",
+    }
     for row in manifest_rows:
         spec = specs[row.mutant_id]
-        inputs = generate_inputs(spec.workflow, n_inputs, seed=base_seed + (5100 if spec.workflow == "A" else 5200))
+        inputs = generate_inputs(
+            spec.workflow,
+            n_inputs,
+            seed=base_seed + (5100 if spec.workflow == "A" else 5200),
+        )
         bf, sf = spec.make_factories()
         w = find_independent_witness(spec.workflow, bf, sf, inputs, norm_level, base_seed + 6000)
         if row.valid:
-            assert w is not None
-            assert (labels[w[0]], str(w[1]), w[2], ";".join(w[3])) == (row.witness_check, row.witness_input_idx, row.witness_cuts, row.witness_diff_fields)
+            assert w is not None, f"Witness replay failed for {row.mutant_id}: {row}"
+            assert (labels[w[0]], str(w[1]), w[2], ";".join(w[3])) == (
+                row.witness_check,
+                row.witness_input_idx,
+                row.witness_cuts,
+                row.witness_diff_fields,
+            ), f"Witness mismatch for {row.mutant_id}: got {w}, expected {row}"
         else:
-            assert w is None
+            assert w is None, f"Equivalent-removed mutant {row.mutant_id} unexpectedly killed by {w}"
 
 ```
 
@@ -275,7 +301,7 @@ Hàm tạo lại đầu vào từ seed sàng lọc, tạo factory mới, rồi t
 
 ## Khối 5 : Hàm Điều Phối Sàng Lọc Toàn Cục & Xuất Biên Bản (`screen_all_mutants`)
 
-### 1. Trích đoạn code gốc ([mut/filter.py:L172-L264](../../../mut/filter.py#L172-L264))
+### 1. Trích đoạn code gốc ([mut/filter.py:L188–L290](../../../mut/filter.py#L188-L290))
 
 
 ```python
@@ -286,7 +312,9 @@ def screen_all_mutants(
     norm_level: str = "N3",
     manifest_out: Path | None = None,
 ) -> tuple[list[MutantManifestRow], list[MutantSpec]]:
-    """Use independent specification contracts to screen mutants across ``n_inputs`` random inputs, remove equivalents, and write manifest CSV."""
+    """Use independent specification contracts to screen mutants across ``n_inputs`` random inputs."""
+    from mut.independent_oracle import EQUIVALENCE_JUSTIFICATIONS, find_independent_witness
+
     pool = list(mutants) if mutants is not None else get_all_mutants()
     inputs_by_wf = {
         "A": generate_inputs("A", n_inputs, seed=base_seed + 5100),
@@ -295,20 +323,28 @@ def screen_all_mutants(
 
     manifest_rows: list[MutantManifestRow] = []
     valid_mutants: list[MutantSpec] = []
+    labels = {
+        "SPEC_CONT_1": "MR1",
+        "SPEC_CONT_2": "MR2",
+        "SPEC_AUTH": "MR3",
+        "SPEC_IDEMP": "MR4",
+        "SPEC_JSON": "MR5",
+    }
 
-    from mut.independent_oracle import find_independent_witness, EQUIVALENCE_JUSTIFICATIONS
     for spec in pool:
         wf_inputs = inputs_by_wf[spec.workflow]
         bf, sf = spec.make_factories()
         witness = find_independent_witness(
-            spec.workflow, bf, sf,
+            spec.workflow,
+            bf,
+            sf,
             wf_inputs,
             norm_level=norm_level,
             clock_seed_base=base_seed + 6000,
         )
         if witness is not None:
-            w_check, w_idx, w_cuts, w_diffs = witness
-            w_check = {"SPEC_CONT_1":"MR1", "SPEC_CONT_2":"MR2", "SPEC_AUTH":"MR3", "SPEC_IDEMP":"MR4", "SPEC_JSON":"MR5"}[w_check]
+            w_spec, w_idx, w_cuts, w_diffs = witness
+            w_check = labels[w_spec]
             valid_mutants.append(spec)
             manifest_rows.append(
                 MutantManifestRow(

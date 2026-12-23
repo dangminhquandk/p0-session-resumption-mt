@@ -1,5 +1,15 @@
 # Chương 01: Giải Phẫu Toàn Bộ `exp/e1.py` Từ Dòng 1 Đến Dòng 716
 
+## Đồng bộ theo code `426dbca`
+
+Workflow A đi qua thông tin cá nhân, người phụ thuộc có điều kiện, tệp, khai báo rồi nộp. Workflow B đi qua khách/kho, dòng hàng, commit và xác nhận. `op_id` đã có từ bản E1 ngày 08/12/2026. Backend dùng cùng mã để trả giao dịch cũ khi retry. Khối R giữ mã này qua Save/Restore. Mã mặc định sinh từ `session_seq`, trong phạm vi mô hình một phiên.
+
+Trước chuẩn hóa, [`sut/inspection.py`](../../../sut/inspection.py) chụp trạng thái bền vững và kiểm tra hai chiều order–ledger, chủ thể, số tiền, trạng thái xác nhận và tham chiếu ID. ID sai kiểu và danh sách ID null được trả thành diff. [`mr/normalize.py`](../../../mr/normalize.py) giữ ID sai kiểu để comparator JSON phân biệt boolean với số. N3 vẫn gán nhãn ID trong từng quan sát sau lớp kiểm tra này.
+
+MR3 thử user khác trên ba thiết bị original/alt/other và so backend trước/sau. MR4 và hợp đồng IDEMP gọi hai `replay_effect()` liên tiếp rồi so trạng thái trước/sau với tham chiếu. Các checker kiểm tra kết thúc workflow. [`mut/independent_oracle.py`](../../../mut/independent_oracle.py) duyệt cả chuỗi hai và ba cut phân biệt. Oracle dùng đặc tả riêng và cùng một số helper chuẩn hóa/kiểm tra bền vững với MR.
+
+Các số liệu trong bảng được đối chiếu với CSV hiện hành. Các đoạn mã có liên kết khoảng dòng được cập nhật theo nguồn hiện tại.
+
 > E1 kiểm tra trạng thái biên I/D/P/R, so kết quả gián đoạn với liên tục dưới N3, đối chiếu lũy đẳng bằng ba snapshot và đo kích thước trạng thái. MR3 kiểm tra cả backend khi từ chối user khác, MR4 so trước/sau retry. E1 vẫn có 814 dòng và stress 120 vòng vẫn có 106.165 phép kiểm tra, không vi phạm trên bản đúng.
 
 ---
@@ -26,7 +36,7 @@
 
 ## Khối 1 : Khai báo Docstring và Thư viện Import
 
-### 1. Trích đoạn code gốc ([e1.py:L1-L34](../../../exp/e1.py#L1-L34))
+### 1. Trích đoạn code gốc ([e1.py:L1–L34](../../../exp/e1.py#L1-L34))
 
 
 ```python
@@ -86,7 +96,7 @@ Chỉ nhìn phần `import` đã thấy ngay kiến trúc phân tầng của E1:
 
 ## Khối 2 : Các Hằng Số Toàn Cục & Danh Sách Cột CSV
 
-### 1. Trích đoạn code gốc ([e1.py:L35-L83](../../../exp/e1.py#L35-L83))
+### 1. Trích đoạn code gốc ([e1.py:L35–L83](../../../exp/e1.py#L35-L83))
 
 
 ```python
@@ -155,7 +165,7 @@ E1_CEX_COLUMNS: tuple[str, ...] = (
 
 ## Khối 3 : Đặc Tả 4 Phản Ví Dụ Tối Thiểu (`CounterexampleSpec`)
 
-### 1. Trích đoạn code gốc ([e1.py:L85-L133](../../../exp/e1.py#L85-L133))
+### 1. Trích đoạn code gốc ([e1.py:L85–L133](../../../exp/e1.py#L85-L133))
 
 
 ```python
@@ -226,7 +236,7 @@ Thay vì viết lặp lại 4 đoạn code giống nhau cho `-I`, `-D`, `-P`, `-
 
 ## Khối 4 : Hàm Đọc File Cấu Hình YAML (`_load_config`)
 
-### 1. Trích đoạn code gốc ([e1.py:L135-L143](../../../exp/e1.py#L135-L143))
+### 1. Trích đoạn code gốc ([e1.py:L135–L143](../../../exp/e1.py#L135-L143))
 
 
 ```python
@@ -255,7 +265,7 @@ Nạp toàn bộ nội dung [`configs/freeze.yaml`](../../../configs/freeze.yaml
 
 ## Khối 5 : Hàm Suy Đoán Lớp Lỗi Quan Sát (`_infer_observed_fault_class`)
 
-### 1. Trích đoạn code gốc ([e1.py:L145-L179](../../../exp/e1.py#L145-L179))
+### 1. Trích đoạn code gốc ([e1.py:L145–L179](../../../exp/e1.py#L145-L179))
 
 
 ```python
@@ -315,7 +325,7 @@ def _infer_observed_fault_class(
 
 ## Khối 6 : Chọn Ca Phản Ví Dụ (`_select_counterexample_case`) & Điều Phối (`_run_mr_for_counterexample`)
 
-### 1. Trích đoạn code gốc ([e1.py:L181-L223](../../../exp/e1.py#L181-L223))
+### 1. Trích đoạn code gốc ([e1.py:L181–L223](../../../exp/e1.py#L181-L223))
 
 
 ```python
@@ -380,7 +390,7 @@ def _run_mr_for_counterexample(
 
 ## Khối 7 : Ghi Lũy Đẳng `data/runs.csv` & Ghi Bảng CSV
 
-### 1. Trích đoạn code gốc ([e1.py:L225-L256](../../../exp/e1.py#L225-L256))
+### 1. Trích đoạn code gốc ([e1.py:L225–L256](../../../exp/e1.py#L225-L256))
 
 
 ```python
@@ -434,7 +444,7 @@ Nhờ vậy dù bạn chạy `make e1` 1 lần hay 100 lần, file `data/runs.cs
 
 ## Khối 8 : Hàm `run_e1` — Phần 1 (Đọc Config & Vòng Lặp Chính Bước 1, 3, 4)
 
-### 1. Trích đoạn code gốc ([e1.py:L258-L402](../../../exp/e1.py#L258-L402))
+### 1. Trích đoạn code gốc ([e1.py:L258–L402](../../../exp/e1.py#L258-L402))
 
 
 ```python
@@ -609,7 +619,7 @@ def run_e1(
 
 ## Khối 9 : Thống Kê Kích Thước Snapshot Theo Từng Lớp Điểm Cắt
 
-### 1. Trích đoạn code gốc ([e1.py:L403-L424](../../../exp/e1.py#L403-L424))
+### 1. Trích đoạn code gốc ([e1.py:L403–L424](../../../exp/e1.py#L403-L424))
 
 
 ```python
@@ -650,7 +660,7 @@ Tạo ra [`tables/e1_snapshot_by_cut.csv`](../../../tables/e1_snapshot_by_cut.cs
 
 ## Khối 10 : Bước 2 — Kiểm Chứng Bổ Đề Lũy Đẳng (`check_idempotence`)
 
-### 1. Trích đoạn code gốc ([e1.py:L425-L499](../../../exp/e1.py#L425-L499))
+### 1. Trích đoạn code gốc ([e1.py:L425–L499](../../../exp/e1.py#L425-L499))
 
 
 ```python
@@ -743,7 +753,7 @@ Chứng minh rằng khôi phục xong rồi lưu tiếp ngay lập tức thì sn
 
 ## Khối 11 : Bước 5 — 8 Phản Ví Dụ Tối Thiểu & Ghi Toàn Bộ Đầu Ra CSV
 
-### 1. Trích đoạn code gốc ([e1.py:L501-L599](../../../exp/e1.py#L501-L599))
+### 1. Trích đoạn code gốc ([e1.py:L501–L599](../../../exp/e1.py#L501-L599))
 
 
 ```python
@@ -863,7 +873,7 @@ Tổng cộng tạo `4 * 2 * 2 = 16` bản ghi vào `data/runs.csv` và `8` dòn
 
 ## Khối 12 : Cổng Kiểm Định Nghiệm Thu Tự Động (`_assert_e1_acceptance`)
 
-### 1. Trích đoạn code gốc ([e1.py:L601-L645](../../../exp/e1.py#L601-L645))
+### 1. Trích đoạn code gốc ([e1.py:L601–L645](../../../exp/e1.py#L601-L645))
 
 
 ```python
@@ -932,7 +942,7 @@ def _assert_e1_acceptance(
 
 ## Khối 13 : In Bảng Ra Terminal (`_print_summary`) & Điểm Vào CLI (`main`)
 
-### 1. Trích đoạn code gốc ([e1.py:L647-L716](../../../exp/e1.py#L647-L716))
+### 1. Trích đoạn code gốc ([e1.py:L647–L716](../../../exp/e1.py#L647-L716))
 
 
 ```python

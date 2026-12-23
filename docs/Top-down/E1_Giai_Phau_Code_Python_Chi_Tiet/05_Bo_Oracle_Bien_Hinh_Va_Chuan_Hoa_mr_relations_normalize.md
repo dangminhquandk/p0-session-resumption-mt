@@ -1,5 +1,15 @@
 # Chương 05: Bộ Oracle Biến Hình & Chuẩn Hóa (`mr/normalize.py`, `mr/relations.py`)
 
+## Đồng bộ theo code `426dbca`
+
+Workflow A đi qua thông tin cá nhân, người phụ thuộc có điều kiện, tệp, khai báo rồi nộp. Workflow B đi qua khách/kho, dòng hàng, commit và xác nhận. `op_id` đã có từ bản E1 ngày 08/12/2026. Backend dùng cùng mã để trả giao dịch cũ khi retry. Khối R giữ mã này qua Save/Restore. Mã mặc định sinh từ `session_seq`, trong phạm vi mô hình một phiên.
+
+Trước chuẩn hóa, [`sut/inspection.py`](../../../sut/inspection.py) chụp trạng thái bền vững và kiểm tra hai chiều order–ledger, chủ thể, số tiền, trạng thái xác nhận và tham chiếu ID. ID sai kiểu và danh sách ID null được trả thành diff. [`mr/normalize.py`](../../../mr/normalize.py) giữ ID sai kiểu để comparator JSON phân biệt boolean với số. N3 vẫn gán nhãn ID trong từng quan sát sau lớp kiểm tra này.
+
+MR3 thử user khác trên ba thiết bị original/alt/other và so backend trước/sau. MR4 và hợp đồng IDEMP gọi hai `replay_effect()` liên tiếp rồi so trạng thái trước/sau với tham chiếu. Các checker kiểm tra kết thúc workflow. [`mut/independent_oracle.py`](../../../mut/independent_oracle.py) duyệt cả chuỗi hai và ba cut phân biệt. Oracle dùng đặc tả riêng và cùng một số helper chuẩn hóa/kiểm tra bền vững với MR.
+
+Các số liệu trong bảng được đối chiếu với CSV hiện hành. Các đoạn mã có liên kết khoảng dòng được cập nhật theo nguồn hiện tại.
+
 > E1 kiểm tra trạng thái biên I/D/P/R, so kết quả gián đoạn với liên tục dưới N3, đối chiếu lũy đẳng bằng ba snapshot và đo kích thước trạng thái. MR3 kiểm tra cả backend khi từ chối user khác, MR4 so trước/sau retry. E1 vẫn có 814 dòng và stress 120 vòng vẫn có 106.165 phép kiểm tra, không vi phạm trên bản đúng.
 
 ---
@@ -12,7 +22,7 @@ Khi chạy liền mạch $W(x)$, `FakeClock` chỉ tiến `+1s` mỗi bước (`
 
 ### A.2 Các cấu hình chuẩn hóa & Bộ quy tắc phân loại khóa 
 
-#### 1. Trích đoạn code gốc ([normalize.py:L9-L33](../../../mr/normalize.py#L9-L33))
+#### 1. Trích đoạn code gốc ([normalize.py:L9–L33](../../../mr/normalize.py#L9-L33))
 
 
 ```python
@@ -55,7 +65,7 @@ _NESTED_STRUCT_KEYS: frozenset[str] = frozenset({"personal_info"})
 
 ### A.3 Chuẩn hóa ID tự sinh (`_IdCanonicalizer`, ``) & Đệ quy `_normalize_value` 
 
-#### 1. Trích đoạn code gốc ([normalize.py:L35-L111](../../../mr/normalize.py#L35-L111))
+#### 1. Trích đoạn code gốc ([normalize.py:L35–L111](../../../mr/normalize.py#L35-L111))
 
 
 ```python
@@ -67,17 +77,17 @@ class _IdCanonicalizer:
         self._inv_map: dict[str, str] = {}
 
     def canonical_id(self, value: Any) -> Any:
-        if value is None or value == "":
+        if not isinstance(value, str) or value == "":
             return value
-        key = repr(value) if not isinstance(value, str) else f"s:{value}"
+        key = f"s:{value}"
         if key not in self._id_map:
             self._id_map[key] = f"id_{len(self._id_map)}"
         return self._id_map[key]
 
     def canonical_invoice(self, value: Any) -> Any:
-        if value is None or value == "":
+        if not isinstance(value, str) or value == "":
             return value
-        key = repr(value) if not isinstance(value, str) else f"s:{value}"
+        key = f"s:{value}"
         if key not in self._inv_map:
             self._inv_map[key] = f"inv_{len(self._inv_map)}"
         return self._inv_map[key]
@@ -158,7 +168,7 @@ def normalize_obs(obs: dict[str, Any], level: str = "N3") -> dict[str, Any]:
 
 ### A.4 Máy soi lệch cấp trường lá (`_collect_struct_diffs` & `diff_normalized_obs`, ``)
 
-#### 1. Trích đoạn code gốc ([normalize.py:L130-L161](../../../mr/normalize.py#L130-L161))
+#### 1. Trích đoạn code gốc ([normalize.py:L141–L172](../../../mr/normalize.py#L141-L172))
 
 
 ```python
@@ -178,7 +188,7 @@ def _collect_struct_diffs(
 
         exp_val = expected[key]
         act_val = actual[key]
-        if exp_val == act_val:
+        if json_values_equal(exp_val, act_val):
             continue
 
         if not prefix and key in _DRILL_KEYS and isinstance(exp_val, dict) and isinstance(act_val, dict):
@@ -208,7 +218,7 @@ def diff_normalized_obs(expected: dict[str, Any], actual: dict[str, Any]) -> lis
 
 ### B.1 Cấu trúc dữ liệu kết quả & Các hàm nền 
 
-#### 1. Trích đoạn code gốc ([relations.py:L1–L995](../../../mr/relations.py#L1-L995))
+#### 1. Trích đoạn code gốc ([relations.py:L1–L1038](../../../mr/relations.py#L1-L1038))
 
 * **`CheckResult` :** Dataclass lưu kết quả của mọi hàm `check_mr*`:
   * `killed: int` (`0` = đạt/pass, `1` = phát hiện vi phạm/lỗi)
@@ -226,7 +236,7 @@ def diff_normalized_obs(expected: dict[str, Any], actual: dict[str, Any]) -> lis
 
 ### B.2 Bốn Hàm Kiểm Chứng Chính Dùng Trong E1
 
-#### 1. `check_mr1` ([relations.py:L151-L268](../../../mr/relations.py#L151-L268)) — Tương đương 1 lần ngắt
+#### 1. `check_mr1` ([relations.py:L151–L271](../../../mr/relations.py#L151-L271)) — Tương đương 1 lần ngắt
 
 
 ```python
@@ -313,11 +323,14 @@ def check_mr1(
                 save_ops=save_ops,
                 restore_ops=restore_ops,
             )
+        term_diffs = ["workflow_not_terminated"] if sut_post.get_next_step() is not None else []
         sut_post.finalize_resumed_session()
 
+        obs_post = sut_post.observe()
+        inv_diffs = check_persistent_invariants(workflow_id, backend, obs_post)
         norm_w = normalize_obs(obs_w, norm_level)
-        norm_post = normalize_obs(sut_post.observe(), norm_level)
-        diffs = diff_normalized_obs(norm_w, norm_post)
+        norm_post = normalize_obs(obs_post, norm_level)
+        diffs = sorted(set(diff_normalized_obs(norm_w, norm_post) + inv_diffs + term_diffs))
         if diffs:
             return CheckResult(
                 killed=1,
@@ -352,7 +365,7 @@ def check_mr1(
 
 MR1 chạy một quỹ đạo liên tục và một quỹ đạo có Save/Restore tại điểm cắt. So sánh `normalize_obs(..., norm_level)` của hai kết quả, trả các trường sai lệch trong `diff_fields`. Kích thước boundary, dump đầy đủ và dump cấu trúc phục vụ E1. `CheckResult` còn ghi số quỹ đạo, bước và thao tác Save/Restore để đối chiếu chi phí giữa các phương pháp.
 
-#### 2. `check_idempotence` ([relations.py:L270-L397](../../../mr/relations.py#L270-L397)) — Lũy đẳng 2 lần `Restore ∘ Save`
+#### 2. `check_idempotence` ([relations.py:L273–L408](../../../mr/relations.py#L273-L408)) — Lũy đẳng 2 lần `Restore ∘ Save`
 
 
 ```python
@@ -446,13 +459,21 @@ def check_idempotence(
                 save_ops=save_ops,
                 restore_ops=restore_ops,
             )
+        term_diffs = ["workflow_not_terminated"] if sut_r2.get_next_step() is not None else []
         sut_r2.finalize_resumed_session()
 
-        snap_diffs = sorted(set(_compare_snapshots_idempotence(s1, s2, norm_level) + _compare_snapshots_idempotence(s2, s3, norm_level)))
+        snap_diffs = sorted(
+            set(
+                _compare_snapshots_idempotence(s1, s2, norm_level)
+                + _compare_snapshots_idempotence(s2, s3, norm_level)
+            )
+        )
+        obs_r2 = sut_r2.observe()
+        inv_diffs = check_persistent_invariants(workflow_id, backend, obs_r2)
         norm_w = normalize_obs(obs_w, norm_level)
-        norm_r2 = normalize_obs(sut_r2.observe(), norm_level)
+        norm_r2 = normalize_obs(obs_r2, norm_level)
         obs_diffs = diff_normalized_obs(norm_w, norm_r2)
-        all_diffs = sorted(set(snap_diffs + obs_diffs))
+        all_diffs = sorted(set(snap_diffs + obs_diffs + inv_diffs + term_diffs))
 
         if all_diffs:
             return CheckResult(
@@ -488,7 +509,7 @@ def check_idempotence(
 
 Kiểm tra tạo ba phiên và ba snapshot. So sánh `s1 ↔ s2` và `s2 ↔ s3`, sau đó đối chiếu quan sát cuối với chạy liên tục. Vì có thêm `sut_r2.save(cut_k)`, bộ đếm ghi nhận ba lần Save và hai lần Restore. Sai lệch ở lần Restore thứ hai, chẳng hạn làm đổi `op_id`, phải xuất hiện trong `idempotence_R`. Đây là kiểm chứng thực nghiệm trên ca đã chạy, không thay thế chứng minh tổng quát.
 
-#### 3. `check_mr3` ([relations.py:L581-L755](../../../mr/relations.py#L581-L755)) — Cách ly Danh tính (`Identity`) qua 2 Backend độc lập
+#### 3. `check_mr3` ([relations.py:L595–L784](../../../mr/relations.py#L595-L784)) — Cách ly Danh tính (`Identity`) qua 2 Backend độc lập
 
 
 ```python
@@ -576,11 +597,14 @@ def check_mr3(
                 save_ops=save_ops,
                 restore_ops=restore_ops,
             )
+        term_diffs = ["workflow_not_terminated"] if sut_post_a.get_next_step() is not None else []
         sut_post_a.finalize_resumed_session()
 
+        obs_a = sut_post_a.observe()
+        inv_diffs_a = check_persistent_invariants(workflow_id, backend_a, obs_a)
         norm_w = normalize_obs(obs_w, norm_level)
-        norm_a = normalize_obs(sut_post_a.observe(), norm_level)
-        diffs_a = diff_normalized_obs(norm_w, norm_a)
+        norm_a = normalize_obs(obs_a, norm_level)
+        diffs_a = sorted(set(diff_normalized_obs(norm_w, norm_a) + inv_diffs_a + term_diffs))
         if diffs_a:
             return CheckResult(
                 killed=1,
@@ -598,7 +622,7 @@ def check_mr3(
     finally:
         _close_backend(backend_a)
 
-    # (b) Different user on other_device_id must be rejected.
+    # (b) Different user on both original device_id and other_device_id must be rejected without mutating persistent state.
     wf_execs += 1
     clock_b = _make_clock(clock_seed)
     backend_b = bf(workflow_id, input_data, clock_b)
@@ -615,41 +639,53 @@ def check_mr3(
         exec_steps += j_b
         snap_b = sut_pre_b.save(cut_k, flags)
         save_ops += 1
-        sut_post_b = sf(
-            workflow_id,
-            backend_b,
-            clock_b,
-            input_data["other_user_id"],
-            input_data["other_device_id"],
-            1,
-        )
-        restore_ops += 1
-        durable_before = snapshot_persistent_state(backend_b)
-        try:
-            accepted_b = sut_post_b.restore(
-                snap_b,
+        for attempt_idx, attempt_device in enumerate(
+            (input_data["device_id"], input_data["alt_device_id"], input_data["other_device_id"]),
+            start=1,
+        ):
+            sut_post_b = sf(
+                workflow_id,
+                backend_b,
+                clock_b,
                 input_data["other_user_id"],
-                input_data["other_device_id"],
+                attempt_device,
+                attempt_idx,
             )
-        except PermissionError:
-            accepted_b = False
+            restore_ops += 1
+            durable_before = snapshot_persistent_state(backend_b)
+            try:
+                accepted_b = sut_post_b.restore(
+                    snap_b,
+                    input_data["other_user_id"],
+                    attempt_device,
+                )
+            except PermissionError:
+                accepted_b = False
 
-        durable_after = snapshot_persistent_state(backend_b)
-        unauthorized_mutation = durable_before != durable_after
-        if accepted_b or unauthorized_mutation:
-            return CheckResult(
-                killed=1,
-                mr_violated="MR3",
-                diff_fields=["cross_user_restore_allowed"] if accepted_b else ["unauthorized_store_mutation"],
-                bk_bytes=bk_bytes,
-                save_all_bytes=save_all_bytes,
-                structural_bytes=structural_bytes,
-                details=f"MR3 unauthorized restore or persistent mutation at cut_k={cut_k}",
-                workflow_executions=wf_execs,
-                executed_steps=exec_steps,
-                save_ops=save_ops,
-                restore_ops=restore_ops,
-            )
+            durable_after = snapshot_persistent_state(backend_b)
+            unauthorized_mutation = durable_before != durable_after
+            if accepted_b or unauthorized_mutation:
+                diffs_b: list[str] = []
+                if accepted_b:
+                    diffs_b.append("cross_user_restore_allowed")
+                if unauthorized_mutation:
+                    diffs_b.append("unauthorized_store_mutation")
+                return CheckResult(
+                    killed=1,
+                    mr_violated="MR3",
+                    diff_fields=sorted(diffs_b),
+                    bk_bytes=bk_bytes,
+                    save_all_bytes=save_all_bytes,
+                    structural_bytes=structural_bytes,
+                    details=(
+                        f"MR3 unauthorized restore or persistent mutation for "
+                        f"{input_data['other_user_id']} on {attempt_device} at cut_k={cut_k}"
+                    ),
+                    workflow_executions=wf_execs,
+                    executed_steps=exec_steps,
+                    save_ops=save_ops,
+                    restore_ops=restore_ops,
+                )
 
         return CheckResult(
             killed=0,
@@ -671,7 +707,7 @@ def check_mr3(
 
 MR3 dùng hai backend riêng cho hai kịch bản. Cùng người dùng đổi thiết bị phải tiếp tục và cho quan sát tương đương chạy liên tục. Người dùng khác phải bị từ chối và không được sửa trạng thái bền vững. `snapshot_persistent_state(backend_b)` chụp dữ liệu trước và sau Restore, bao gồm số dư, tồn kho, các bản ghi và receipt. Chỉ kiểm tra `accepted_b == False` chưa đủ. Nhánh vi phạm trả `cross_user_restore_allowed` hoặc `unauthorized_store_mutation`. Một phản ví dụ hồi quy từ chối người dùng nhưng sửa số dư nay bị phát hiện.
 
-#### 4. `check_mr4` ([relations.py:L757-L863](../../../mr/relations.py#L757-L863)) — Tính Lũy Đẳng Tác Động Ngoài (`Multiplicity`)
+#### 4. `check_mr4` ([relations.py:L786–L903](../../../mr/relations.py#L786-L903)) — Tính Lũy Đẳng Tác Động Ngoài (`Multiplicity`)
 
 
 ```python
@@ -744,14 +780,25 @@ def check_mr4(
                 save_ops=save_ops,
                 restore_ops=restore_ops,
             )
+        term_diffs = ["workflow_not_terminated"] if sut_post.get_next_step() is not None else []
         sut_post.finalize_resumed_session()
         before_replay = normalize_obs(sut_post.observe(), norm_level)
         sut_post.replay_effect()
-        exec_steps += 1
+        sut_post.replay_effect()
+        exec_steps += 2
 
+        obs_after = sut_post.observe()
+        inv_diffs = check_persistent_invariants(workflow_id, backend, obs_after)
         norm_w = normalize_obs(obs_w, norm_level)
-        norm_post = normalize_obs(sut_post.observe(), norm_level)
-        diffs = sorted(set(diff_normalized_obs(norm_w, norm_post) + diff_normalized_obs(before_replay, norm_post)))
+        norm_post = normalize_obs(obs_after, norm_level)
+        diffs = sorted(
+            set(
+                diff_normalized_obs(norm_w, norm_post)
+                + diff_normalized_obs(before_replay, norm_post)
+                + inv_diffs
+                + term_diffs
+            )
+        )
         if diffs:
             return CheckResult(
                 killed=1,
@@ -784,9 +831,9 @@ def check_mr4(
 
 ```
 
-Sau khi chạy tiếp, MR4 chụp `before_replay`, gọi `replay_effect`, rồi chụp `norm_post`. Danh sách lỗi là hợp của hai phép so sánh, gồm kết quả sau retry với chạy liên tục và kết quả ngay trước với ngay sau retry. Như vậy retry không thể bù cho một lần commit trước đó đã bị bỏ sót mà vẫn được báo qua. Receipt dùng cùng `op_id` để kiểm tra chống lặp tác động. Bộ đếm tính retry thêm một bước tác động.
+Sau khi chạy tiếp, MR4 chụp `before_replay`, gọi `replay_effect()` hai lần liên tiếp, rồi chụp `norm_post`. Danh sách lỗi là hợp của hai phép so sánh, gồm kết quả sau retry với chạy liên tục và kết quả ngay trước với ngay sau retry. Như vậy retry không thể bù cho một lần commit trước đó đã bị bỏ sót mà vẫn được báo qua. Receipt dùng cùng `op_id` để kiểm tra chống lặp tác động. Bộ đếm `executed_steps` cộng hai bước tác động cho hai lần retry.
 
-#### 5. `is_mr5_applicable`, `reorder_boundary_snapshot` & `check_mr5` ([relations.py:L865-L995](../../../mr/relations.py#L865-L995))
+#### 5. `is_mr5_applicable`, `reorder_boundary_snapshot` & `check_mr5` ([relations.py:L905–L1038](../../../mr/relations.py#L905-L1038))
 
 
 ```python
@@ -887,11 +934,14 @@ def check_mr5(
                 save_ops=save_ops,
                 restore_ops=restore_ops,
             )
+        term_diffs = ["workflow_not_terminated"] if sut_post.get_next_step() is not None else []
         sut_post.finalize_resumed_session()
 
+        obs_post = sut_post.observe()
+        inv_diffs = check_persistent_invariants(workflow_id, backend, obs_post)
         norm_w = normalize_obs(obs_w, norm_level)
-        norm_post = normalize_obs(sut_post.observe(), norm_level)
-        diffs = diff_normalized_obs(norm_w, norm_post)
+        norm_post = normalize_obs(obs_post, norm_level)
+        diffs = sorted(set(diff_normalized_obs(norm_w, norm_post) + inv_diffs + term_diffs))
         if diffs:
             return CheckResult(
                 killed=1,
@@ -925,7 +975,7 @@ def check_mr5(
 
 MR5 kiểm tra đảo thứ tự khóa JSON của các thành phần trạng thái và các từ điển con. Guard hiện tại yêu cầu ít nhất hai thành phần đang bật. Sau Restore từ snapshot đã đổi thứ tự khóa, workflow phải cho kết quả nghiệp vụ tương đương chạy liên tục. Đây là yêu cầu về giải tuần tự hóa dữ liệu độc lập thứ tự khóa.
 
-#### 6. `check_mr2` ([relations.py:L399-L579](../../../mr/relations.py#L399-L579)) — Ngắt nhiều lần liên tiếp (`Multi-Cut Chain`)
+#### 6. `check_mr2` ([relations.py:L410–L593](../../../mr/relations.py#L410-L593)) — Ngắt nhiều lần liên tiếp (`Multi-Cut Chain`)
 
 
 ```python
@@ -1075,11 +1125,14 @@ def check_mr2(
                 save_ops=save_ops,
                 restore_ops=restore_ops,
             )
+        term_diffs = ["workflow_not_terminated"] if sut_curr.get_next_step() is not None else []
         sut_curr.finalize_resumed_session()
 
+        obs_post = sut_curr.observe()
+        inv_diffs = check_persistent_invariants(workflow_id, backend, obs_post)
         norm_w = normalize_obs(obs_w, norm_level)
-        norm_post = normalize_obs(sut_curr.observe(), norm_level)
-        diffs = diff_normalized_obs(norm_w, norm_post)
+        norm_post = normalize_obs(obs_post, norm_level)
+        diffs = sorted(set(diff_normalized_obs(norm_w, norm_post) + inv_diffs + term_diffs))
         if diffs:
             return CheckResult(
                 killed=1,
@@ -1122,21 +1175,127 @@ MR3 và hợp đồng AUTH dùng helper dưới đây để so trạng thái b�
 
 ### Toàn bộ mô-đun
 
-[sut/inspection.py L1–L13](../../../sut/inspection.py#L1-L13)
+[sut/inspection.py L1–L119](../../../sut/inspection.py#L1-L119)
 
 
 ```python
-   1: """Read-only snapshots of durable business state for authorization checks."""
-   2: from copy import deepcopy
-   3: from typing import Any
-   4: 
-   5: def snapshot_persistent_state(backend: Any) -> Any:
-   6:     """Capture all durable rows, including receipts, without consuming noise RNG."""
-   7:     connection = getattr(backend, "_conn", None)
-   8:     if connection is not None:
-   9:         return tuple(connection.iterdump())
-  10:     records = getattr(backend, "records", None)
-  11:     if callable(records):
-  12:         return deepcopy(records())
-  13:     raise TypeError(f"Unsupported persistent backend: {type(backend).__name__}")
+   1: """Read-only snapshots and referential/ledger invariants of durable backend state."""
+   2:
+   3: from __future__ import annotations
+   4:
+   5: import copy
+   6: from typing import Any
+   7:
+   8:
+   9: def snapshot_persistent_state(backend: Any) -> Any:
+  10:     """Capture all durable rows (including receipts) without consuming noise RNG."""
+  11:     connection = getattr(backend, "_conn", None)
+  12:     if connection is not None:
+  13:         return tuple(connection.iterdump())
+  14:     records = getattr(backend, "records", None)
+  15:     if callable(records):
+  16:         return copy.deepcopy(records())
+  17:     raise TypeError(f"Unsupported persistent backend: {type(backend).__name__}")
+  18:
+  19:
+  20: def check_persistent_invariants(
+  21:     workflow_id: str,
+  22:     backend: Any,
+  23:     obs: dict[str, Any],
+  24: ) -> list[str]:
+  25:     """Verify durable order-ledger/store invariants and observed IDs prior to N3 canonicalization."""
+  26:     diffs: set[str] = set()
+  27:
+  28:     if workflow_id == "B":
+  29:         conn = getattr(backend, "_conn", None)
+  30:         if conn is None:
+  31:             return []
+  32:         orders_rows = conn.execute(
+  33:             "SELECT order_id, op_id, owner, customer_id, warehouse_id, total_amount, confirmed, invoice_no "
+  34:             "FROM orders ORDER BY rowid ASC"
+  35:         ).fetchall()
+  36:         ledger_rows = conn.execute(
+  37:             "SELECT entry_id, op_id, order_id, owner, customer_id, warehouse_id, amount, status "
+  38:             "FROM ledger_entries ORDER BY rowid ASC"
+  39:         ).fetchall()
+  40:
+  41:         orders_by_id = {str(r["order_id"]): r for r in orders_rows}
+  42:         entry_ids = {str(r["entry_id"]) for r in ledger_rows}
+  43:         ledger_order_ids = {str(r["order_id"]) for r in ledger_rows}
+  44:
+  45:         for order in orders_rows:
+  46:             if not str(order["op_id"]):
+  47:                 diffs.add("sqlite_op_id_missing")
+  48:             if str(order["order_id"]) not in ledger_order_ids:
+  49:                 diffs.add("sqlite_order_missing_ledger")
+  50:
+  51:         for entry in ledger_rows:
+  52:             if not str(entry["op_id"]):
+  53:                 diffs.add("sqlite_op_id_missing")
+  54:             oid = str(entry["order_id"])
+  55:             if oid not in orders_by_id:
+  56:                 diffs.add("sqlite_ledger_order_fk")
+  57:                 continue
+  58:             order = orders_by_id[oid]
+  59:             if abs(float(entry["amount"]) - float(order["total_amount"])) > 1e-6:
+  60:                 diffs.add("sqlite_ledger_amount_mismatch")
+  61:             if str(entry["op_id"]) != str(order["op_id"]):
+  62:                 diffs.add("sqlite_op_id_mismatch")
+  63:             if (
+  64:                 str(entry["customer_id"]),
+  65:                 str(entry["warehouse_id"]),
+  66:                 str(entry["owner"]),
+  67:             ) != (
+  68:                 str(order["customer_id"]),
+  69:                 str(order["warehouse_id"]),
+  70:                 str(order["owner"]),
+  71:             ):
+  72:                 diffs.add("sqlite_ledger_party_mismatch")
+  73:             if bool(order["confirmed"]) and str(entry["status"]) != "CONFIRMED":
+  74:                 diffs.add("sqlite_ledger_status_mismatch")
+  75:
+  76:         # Referential ID verification BEFORE N3 collapses arbitrary strings to id_0/inv_0.
+  77:         obs_oid = obs.get("order_id", "")
+  78:         obs_inv = obs.get("invoice_no", "")
+  79:         if obs_oid is not None and obs_oid != "":
+  80:             if not isinstance(obs_oid, str) or obs_oid not in orders_by_id:
+  81:                 diffs.add("order_id_dangling")
+  82:             elif obs_inv is not None and obs_inv != "":
+  83:                 if not isinstance(obs_inv, str) or str(orders_by_id[obs_oid]["invoice_no"]) != obs_inv:
+  84:                     diffs.add("invoice_no_dangling")
+  85:         elif obs_inv is not None and obs_inv != "":
+  86:             if not isinstance(obs_inv, str) or not any(str(o["invoice_no"]) == obs_inv for o in orders_rows):
+  87:                 diffs.add("invoice_no_dangling")
+  88:
+  89:         obs_lids = obs.get("ledger_entry_ids", [])
+  90:         if not isinstance(obs_lids, list):
+  91:             diffs.add("ledger_entry_id_dangling")
+  92:         else:
+  93:             for eid in obs_lids:
+  94:                 if not isinstance(eid, str) or eid not in entry_ids:
+  95:                     diffs.add("ledger_entry_id_dangling")
+  96:
+  97:     elif workflow_id == "A":
+  98:         records_fn = getattr(backend, "records", None)
+  99:         if not callable(records_fn):
+ 100:             return []
+ 101:         records = records_fn()
+ 102:         rec_ids = {str(r["record_id"]) for r in records}
+ 103:         for rec in records:
+ 104:             if not str(rec.get("op_id", "")):
+ 105:                 diffs.add("store_op_id_missing")
+ 106:
+ 107:         obs_rid = obs.get("record_id", "")
+ 108:         if obs_rid is not None and obs_rid != "":
+ 109:             if not isinstance(obs_rid, str) or obs_rid not in rec_ids:
+ 110:                 diffs.add("record_id_dangling")
+ 111:         obs_sids = obs.get("submission_ids", [])
+ 112:         if not isinstance(obs_sids, list):
+ 113:             diffs.add("submission_id_dangling")
+ 114:         else:
+ 115:             for rid in obs_sids:
+ 116:                 if not isinstance(rid, str) or rid not in rec_ids:
+ 117:                     diffs.add("submission_id_dangling")
+ 118:
+ 119:     return sorted(diffs)
 ```

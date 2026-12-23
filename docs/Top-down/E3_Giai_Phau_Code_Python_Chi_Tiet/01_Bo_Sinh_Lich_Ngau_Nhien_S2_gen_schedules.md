@@ -1,5 +1,11 @@
 # Chương 01: Giải Phẫu Bộ Sinh Lịch Ngắt Ngẫu Nhiên `S2` & Đối Chiếu Trực Tiếp Với `S1` (`gen/schedules.py`, `gen/__init__.py`)
 
+## Đồng bộ theo code `426dbca`
+
+E2 dùng Exact McNemar theo cặp mutant, RTK chưa phát hiện nhận điểm phạt 301. E3 lấy trung bình theo seed cho từng mutant rồi ghép 34 cặp để kiểm định. Wilcoxon dùng SciPy `method="auto"`, A12 so mọi cặp chéo hai mẫu, bootstrap 5.000 lần lấy mẫu lại mutant. Holm hiệu chỉnh riêng từng họ chỉ số. Tỷ lệ, AUC và RTK được giữ nguyên độ chính xác đến lúc xuất bảng. Pipeline E3 ghi hai golden S2 ở seed đầu, tương ứng hai workflow; các dòng mutant qua 30 seed là đơn vị đánh giá khác với golden.
+
+Các số liệu trong bảng được đối chiếu với CSV hiện hành. Các đoạn mã có liên kết khoảng dòng được cập nhật theo nguồn hiện tại.
+
 > E3 giữ S1/S2 gốc và bổ sung S1/S2_ctrl ghép slot. S2_ctrl giữ đầu vào, MR, số lần ngắt và seed đồng hồ, chỉ đổi cách chọn điểm cắt. Log có 3.062 dòng cho ba cấu hình qua 30 seed và hai golden. Kết quả AUC kiểm soát 30 seed là 0,9757/0,9707 với Holm p=0,0222 và A12=0,5467.
 
 ---
@@ -29,7 +35,7 @@
 
 ## Phần A: Mặt Tiền Gói `gen` — [`gen/__init__.py`](../../../gen/__init__.py) 
 
-### 1. Trích đoạn code gốc ([gen/__init__.py:L1-L33](../../../gen/__init__.py#L1-L33))
+### 1. Trích đoạn code gốc ([gen/__init__.py:L1–L33](../../../gen/__init__.py#L1-L33))
 
 
 ```python
@@ -80,7 +86,7 @@ __all__ = [
 
 ### Khối 1 : Hằng Số Thứ Tự, `InterruptionSchedule` & `_ordered_relations`
 
-#### 1. Trích đoạn code gốc ([gen/schedules.py:L1-L39](../../../gen/schedules.py#L1-L39))
+#### 1. Trích đoạn code gốc ([gen/schedules.py:L1–L39](../../../gen/schedules.py#L1-L39))
 
 
 ```python
@@ -142,7 +148,7 @@ def _ordered_relations(active_mrs: Sequence[str]) -> list[str]:
 
 ### Khối 2 : Bộ Sinh Phân Lớp Vòng Tròn `generate_s1_schedules` (Điểm Đối Chiếu Của `S2`)
 
-#### 1. Trích đoạn code gốc ([gen/schedules.py:L41-L116](../../../gen/schedules.py#L41-L116))
+#### 1. Trích đoạn code gốc ([gen/schedules.py:L41–L116](../../../gen/schedules.py#L41-L116))
 
 
 ```python
@@ -237,7 +243,7 @@ Bây giờ ta mổ xẻ từng dòng của bộ sinh lịch ngẫu nhiên `S2` (
 
 ### Khối 3 : Kiểm Tra Hợp Lệ Tham Số & Tách Nhánh Quan Hệ `single_cut_mrs` vs. `has_mr2`
 
-#### 1. Trích đoạn code gốc ([gen/schedules.py:L118-L140](../../../gen/schedules.py#L118-L140))
+#### 1. Trích đoạn code gốc ([gen/schedules.py:L118–L140](../../../gen/schedules.py#L118-L140))
 
 
 ```python
@@ -284,7 +290,7 @@ def generate_s2_schedules(
 
 ### Khối 4 : Trái Tim Xác Suất Của `S2` — Chọn Đầu Vào, Số Lần Ngắt `1..3` & Lấy Mẫu Điểm Cắt Có Hoàn Lại
 
-#### 1. Trích đoạn code gốc ([gen/schedules.py:L141-L163](../../../gen/schedules.py#L141-L163))
+#### 1. Trích đoạn code gốc ([gen/schedules.py:L141–L163](../../../gen/schedules.py#L141-L163))
 
 
 ```python
@@ -345,7 +351,7 @@ Khi mở [`data/runs.csv`](../../../data/runs.csv), bạn sẽ bắt gặp nhi�
 
 Đây **không phải lỗi mà là thiết kế chủ đích rất chặt chẽ** vì 3 lý do kỹ thuật sau:
 1. **Mô phỏng đúng bản chất ngắt ngẫu nhiên thực tế (Baseline `B3`):** Trong môi trường di động/trình duyệt thực tế (mất mạng chập chờn, người dùng F5 tải lại trang liên tục tại đúng một màn hình trước khi bấm bước kế tiếp), một phiên hoàn toàn có thể bị `Save -> Restore` **2 lần liên tiếp tại cùng bước $k$** mà chưa kịp tiến thêm bước nào.
-2. **Tương thích hoàn hảo với hợp đồng toán học của `check_mr2` ([mr/relations.py:L399–L578, L399–L578](../../../mr/relations.py#L399-L578)):**
+2. **Tương thích hoàn hảo với hợp đồng toán học của `check_mr2` ([mr/relations.py:L410–L592, L410–L592](../../../mr/relations.py#L410-L592)):**
    * Ở `mr/relations.py:`, điều kiện tiền kiểm của `check_mr2` là `if cut_chain != sorted(cut_chain):` — yêu cầu dãy **đơn điệu không giảm** ($k_1 \le k_2 \le \dots$), hoàn toàn cho phép dấu bằng $k_i = k_{i+1}$.
    * Ở `mr/relations.py:`, khi gặp hai phần tử liên tiếp cùng bằng $k$ (ví dụ `[2, 2]`), ở lần cắt thứ hai `target_j` bằng đúng `executed_count`, dẫn tới số bước cần chạy thêm là `delta = target_j - executed_count = 0`! Hàm `_run_remaining_steps(..., 0)` chạy `0` bước nghiệp vụ rồi gọi ngay `sut_curr.save(2)` $\to$ `sut_next.restore(snap)`. Nói cách khác, cặp cắt trùng `[k, k]` tự động kích hoạt **phép kiểm tra lũy đẳng `Restore ∘ Save` hai lần liên tiếp** ngay bên trong một kịch bản nhiều bước!
 3. **Không bị giới hạn bởi số bước ngắn của Workflow B:** Workflow B chỉ có tổng cộng `3` điểm cắt hợp lệ (`k = 1, 2, 3`). Nếu lấy mẫu không hoàn lại với `n_int = 3`, mọi chuỗi cắt độ dài 3 trên Workflow B sẽ bị ép cứng thành duy nhất một bộ `(1, 2, 3)` không còn tính ngẫu nhiên; lấy mẫu có hoàn lại mở không gian tổ hợp không giảm độ dài 3 trên 3 điểm cắt lên $\binom{3 + 3 - 1}{3} = 10$ cấu hình khác nhau (`(1,1,1)`, `(1,1,2)`, `(1,2,2)`, `(1,2,3)`, `(2,2,3)`...).
@@ -354,7 +360,7 @@ Khi mở [`data/runs.csv`](../../../data/runs.csv), bạn sẽ bắt gặp nhi�
 
 ### Khối 5 : Đóng Gói `InterruptionSchedule` Và Định Dạng `schedule_id` Của `S2`
 
-#### 1. Trích đoạn code gốc ([gen/schedules.py:L164-L272](../../../gen/schedules.py#L164-L272))
+#### 1. Trích đoạn code gốc ([gen/schedules.py:L164–L272](../../../gen/schedules.py#L164-L272))
 
 
 ```python

@@ -1,6 +1,16 @@
 # Chương 02: Giải Phẫu Chi Tiết `exp/e4.py`  & Đồ Thị E4 Trong `exp/plots.py` 
 
-> E4 đánh giá 24 ô chính, 48 ô ablation và 102 tổ hợp safety trên đủ 34 mutant × Z0/Z1/Z2. Lỗi N3 được phát lại bằng oracle độc lập tại đúng lịch và seed nhiễu. Log có 9.804 dòng E4 trên tổng 13.996 dòng. N3 vẫn xác nhận 102/102 lỗi và không có báo động giả trên golden.
+## Đồng bộ theo code `426dbca`
+
+Trước chuẩn hóa, [`sut/inspection.py`](../../../sut/inspection.py) chụp trạng thái bền vững và kiểm tra hai chiều order–ledger, chủ thể, số tiền, trạng thái xác nhận và tham chiếu ID. ID sai kiểu và danh sách ID null được trả thành diff. [`mr/normalize.py`](../../../mr/normalize.py) giữ ID sai kiểu để comparator JSON phân biệt boolean với số. N3 vẫn gán nhãn ID trong từng quan sát sau lớp kiểm tra này.
+
+MR3 thử user khác trên ba thiết bị original/alt/other và so backend trước/sau. MR4 và hợp đồng IDEMP gọi hai `replay_effect()` liên tiếp rồi so trạng thái trước/sau với tham chiếu. Các checker kiểm tra kết thúc workflow. [`mut/independent_oracle.py`](../../../mut/independent_oracle.py) duyệt cả chuỗi hai và ba cut phân biệt. Oracle dùng đặc tả riêng và cùng một số helper chuẩn hóa/kiểm tra bền vững với MR.
+
+Bảng thành phần có 24 ô cumulative và 24 ô leave-one-out. Safety có 34 mutant × ba mức nhiễu; mỗi tổ hợp tìm witness đầu tiên rồi kiểm tra golden và hợp đồng độc lập cùng lịch/seed. CSV vẫn xuất Wilson cho 102 tổ hợp và kiểm định với hằng số DLD 0,104. Đây là mô tả cách code tính; suy luận quần thể từ các quan sát lặp theo mutant cần thận trọng. DLD gốc báo tỷ lệ vi phạm giả trung bình theo ứng dụng, khác mẫu số lịch golden của P0.
+
+Các số liệu trong bảng được đối chiếu với CSV hiện hành. Các đoạn mã có liên kết khoảng dòng được cập nhật theo nguồn hiện tại.
+
+> E4 đánh giá 24 ô chính, 48 ô trong bảng thành phần (24 cumulative và 24 leave-one-out) và 102 tổ hợp safety trên đủ 34 mutant × Z0/Z1/Z2. Lỗi N3 được phát lại bằng oracle độc lập tại đúng lịch và seed nhiễu. Log có 9.804 dòng E4 trên tổng 13.996 dòng. N3 vẫn xác nhận 102/102 lỗi và không có báo động giả trên golden.
 
 ---
 
@@ -16,18 +26,18 @@
 | [L182–L190](../../../exp/e4.py#L182-L190) | `_one_proportion_less_z_test` | One-sample score z-test testing H1: p < p0. |
 | [L193–L217](../../../exp/e4.py#L193-L217) | `_run_golden_schedule` | Thực hiện chức năng được mô tả trong phần giải phẫu bên dưới. |
 | [L220–L374](../../../exp/e4.py#L220-L374) | `_evaluate_norm_cell` | Evaluate one (oracle, noise_level, norm_profile) cell and return (cell_row, ablation_row, run_records, alarm_vec). |
-| [L377–L422](../../../exp/e4.py#L377-L422) | `_run_paired_mcnemar_family` | Exact McNemar ghép cặp, CI Newcombe và Holm. |
-| [L425–L448](../../../exp/e4.py#L425-L448) | `_evaluate_mutant_noisy_schedules` | Run mutant across ``schedules`` under deterministic per-schedule noise until first kill. |
-| [L451–L907](../../../exp/e4.py#L451-L907) | `run_e4` | Điều phối golden, ablation và 102 tổ hợp witness độc lập. |
-| [L910–L934](../../../exp/e4.py#L910-L934) | `_print_summary` | Thực hiện chức năng được mô tả trong phần giải phẫu bên dưới. |
-| [L937–L946](../../../exp/e4.py#L937-L946) | `main` | Thực hiện chức năng được mô tả trong phần giải phẫu bên dưới. |
+| [L377–L426](../../../exp/e4.py#L377-L426) | `_run_paired_mcnemar_family` | Exact McNemar ghép cặp, CI Newcombe và Holm. |
+| [L429–L452](../../../exp/e4.py#L429-L452) | `_evaluate_mutant_noisy_schedules` | Run mutant across ``schedules`` under deterministic per-schedule noise until first kill. |
+| [L455–L933](../../../exp/e4.py#L455-L933) | `run_e4` | Điều phối golden, ablation và 102 tổ hợp witness độc lập. |
+| [L936–L960](../../../exp/e4.py#L936-L960) | `_print_summary` | Thực hiện chức năng được mô tả trong phần giải phẫu bên dưới. |
+| [L963–L972](../../../exp/e4.py#L963-L972) | `main` | Thực hiện chức năng được mô tả trong phần giải phẫu bên dưới. |
 
 
 ---
 
 ### Khối A.1 : Docstring & Kiến Trúc Kết Nối 9 Module Qua `import`
 
-#### 1. Trích đoạn code gốc ([exp/e4.py:L1-L35](../../../exp/e4.py#L1-L35))
+#### 1. Trích đoạn code gốc ([exp/e4.py:L1–L35](../../../exp/e4.py#L1-L35))
 
 
 ```python
@@ -72,7 +82,7 @@ Safety check dùng đủ 34 mutant ở Z0, Z1 và Z2, tạo 102 tổ hợp và 2
 
 ### Khối A.2 : Hằng Số Oracle, 4 Schema Bảng CSV & Bảng Ánh Xạ `_PROFILE_METADATA`
 
-#### 1. Trích đoạn code gốc ([exp/e4.py:L36-L162](../../../exp/e4.py#L36-L162))
+#### 1. Trích đoạn code gốc ([exp/e4.py:L36–L162](../../../exp/e4.py#L36-L162))
 
 
 ```python
@@ -206,7 +216,7 @@ _PROFILE_METADATA: dict[str, tuple[str, str]] = {
 ```
 ### Khối A.3 : Kiểm Định Z Một Mẫu So Với DLD `10.4%` (`_one_proportion_less_z_test`) & Thực Thi Lịch Golden (`_run_golden_schedule`)
 
-#### 1. Trích đoạn code gốc ([exp/e4.py:L164-L218](../../../exp/e4.py#L164-L218))
+#### 1. Trích đoạn code gốc ([exp/e4.py:L164–L218](../../../exp/e4.py#L164-L218))
 
 
 ```python
@@ -292,7 +302,7 @@ $$
 
 ### Khối A.4 : Trái Tim Của E4 — Đánh Giá Một Ô Chuẩn Hóa (`_evaluate_norm_cell`), `SameSeed` vs `EnvResample` & Cổng Nghiệm Thu Cấp Ô
 
-#### 1. Trích đoạn code gốc ([exp/e4.py:L220-L375](../../../exp/e4.py#L220-L375))
+#### 1. Trích đoạn code gốc ([exp/e4.py:L220–L375](../../../exp/e4.py#L220-L375))
 
 
 ```python
@@ -454,11 +464,11 @@ def _evaluate_norm_cell(
 
 ```
 
-Mỗi ô dùng 200 lịch A và 200 lịch B. `alarm_vec` giữ phán quyết từng lịch để ghép cặp các cấu hình N. Chạy lại cùng seed kiểm tra tính tất định, đổi seed nhiễu kiểm tra độ nhạy môi trường. Tỷ lệ báo động giả và CI Wilson có mẫu số 400. E4 gồm 24 ô chính và 48 ô ablation, không nhân đôi chúng thành số quan sát độc lập của một ô.
+Mỗi ô dùng 200 lịch A và 200 lịch B. `alarm_vec` giữ phán quyết từng lịch để ghép cặp các cấu hình N. Chạy lại cùng seed kiểm tra tính tất định, đổi seed nhiễu kiểm tra độ nhạy môi trường. Tỷ lệ báo động giả và CI Wilson có mẫu số 400. E4 gồm 24 ô chính và 48 ô trong bảng thành phần (24 cumulative và 24 leave-one-out), không nhân đôi chúng thành số quan sát độc lập của một ô.
 
 ### Khối A.5 : Hàm Họ Kiểm Định `_run_paired_mcnemar_family`, Lưới 48 Ô Trong `run_e4` & Cổng Nghiệm Thu Tính Đơn Điệu
 
-#### 1. Trích đoạn code gốc ([exp/e4.py:L377-L544](../../../exp/e4.py#L377-L544))
+#### 1. Trích đoạn code gốc ([exp/e4.py:L377–L548](../../../exp/e4.py#L377-L548))
 
 
 ```python
@@ -501,13 +511,17 @@ def _run_paired_mcnemar_family(
                 "mcnemar_b": mc_b,
                 "mcnemar_c": mc_c,
                 "z_stat": round(z_stat, 4),
-                "p_value": round(mc_p, 8),
+                "p_value": _format_p(mc_p),
             }
         )
     for entry, p_adj in zip(entries, holm_step_down(pvals)):
-        entry["p_value_holm"] = round(p_adj, 8)
+        entry["p_value_holm"] = _format_p(p_adj)
         entry["significant_005"] = int(p_adj < 0.05)
     return entries
+
+
+def _format_p(p: float) -> float:
+    return round(p, 8) if (p == 0.0 or p >= 1e-6) else float(f"{p:.6e}")
 
 
 def _evaluate_mutant_noisy_schedules(
@@ -638,7 +652,7 @@ Lịch được chạy tuần tự đến lần phát hiện đầu tiên. Ngoà
 
 ### Khối A.6 : Năm Họ Kiểm Định Giả Thuyết Có Hiệu Chỉnh Holm & Cổng Nghiệm Thu Cắt Bỏ Thành Phần Ở `Z2`
 
-#### 1. Trích đoạn code gốc ([exp/e4.py:L545-L700](../../../exp/e4.py#L545-L700))
+#### 1. Trích đoạn code gốc ([exp/e4.py:L549–L704](../../../exp/e4.py#L549-L704))
 
 
 ```python
@@ -697,11 +711,11 @@ Lịch được chạy tuần tự đến lần phát hiện đầu tiên. Ngoà
                     "mcnemar_b": "",
                     "mcnemar_c": "",
                     "z_stat": round(z_stat, 4),
-                    "p_value": round(p_val, 8),
+                    "p_value": _format_p(p_val),
                 }
             )
     for entry, p_adj in zip(fam2_entries, holm_step_down(fam2_pvals)):
-        entry["p_value_holm"] = round(p_adj, 8)
+        entry["p_value_holm"] = _format_p(p_adj)
         entry["significant_005"] = int(p_adj < 0.05)
         stats_rows.append(entry)
 
@@ -737,11 +751,11 @@ Lịch được chạy tuần tự đến lần phát hiện đầu tiên. Ngoà
                     "mcnemar_b": "",
                     "mcnemar_c": "",
                     "z_stat": round(z_stat, 4),
-                    "p_value": round(p_val, 8),
+                    "p_value": _format_p(p_val),
                 }
             )
     for entry, p_adj in zip(fam3_entries, holm_step_down(fam3_pvals)):
-        entry["p_value_holm"] = round(p_adj, 8)
+        entry["p_value_holm"] = _format_p(p_adj)
         entry["significant_005"] = int(p_adj < 0.05)
         stats_rows.append(entry)
 
@@ -801,7 +815,7 @@ Lịch được chạy tuần tự đến lần phát hiện đầu tiên. Ngoà
 ```
 ### Khối A.7 : Kiểm Tra An Toàn 34 mutant × ba mức nhiễu (`N0` vs `N3` Safety Check) & Thiết Kế 5 Cổng Nghiệm Thu Nội Tuyến
 
-#### 1. Trích đoạn code gốc ([exp/e4.py:L701-L846](../../../exp/e4.py#L701-L846))
+#### 1. Trích đoạn code gốc ([exp/e4.py:L705–L872](../../../exp/e4.py#L705-L872))
 
 
 ```python
@@ -851,19 +865,41 @@ Lịch được chạy tuần tự đến lần phát hiện đầu tiên. Ngoà
                     norm_level="N3",
                     noise_seed=kill_noise_seed,
                 )
-            independent_diffs = []
+            independent_diffs: list[str] = []
             if kill_sched is not None:
-                from mut.independent_oracle import _check_spec_cont_1, _check_spec_cont_2, _check_spec_auth, _check_spec_idemp, _check_spec_json
-                from sut.reference import reference_observe
                 from mr.normalize import normalize_obs
-                bf, sf = spec.make_factories()
-                bf, sf = make_noisy_factories(z_lvl, kill_noise_seed, bf, sf)
+                from mut.independent_oracle import (
+                    _check_spec_auth,
+                    _check_spec_cont_1,
+                    _check_spec_cont_2,
+                    _check_spec_idemp,
+                    _check_spec_json,
+                )
+                from sut.reference import reference_observe
+
+                bf_ind, sf_ind = spec.make_factories()
+                bf_ind, sf_ind = make_noisy_factories(z_lvl, kill_noise_seed, bf_ind, sf_ind)
                 sc = kill_sched
-                checker = {"MR1":_check_spec_cont_1,"MR2":_check_spec_cont_2,"MR3":_check_spec_auth,"MR4":_check_spec_idemp,"MR5":_check_spec_json}[sc.mr_name]
+                checker = {
+                    "MR1": _check_spec_cont_1,
+                    "MR2": _check_spec_cont_2,
+                    "MR3": _check_spec_auth,
+                    "MR4": _check_spec_idemp,
+                    "MR5": _check_spec_json,
+                }[sc.mr_name]
                 cut = sc.cut_chain if sc.mr_name == "MR2" else sc.cut_chain[0]
-                independent_diffs = checker(wf, sc.input_data, cut, sc.clock_seed, bf, sf, normalize_obs(reference_observe(wf, sc.input_data)), "N3")
+                independent_diffs = checker(
+                    wf,
+                    sc.input_data,
+                    cut,
+                    sc.clock_seed,
+                    bf_ind,
+                    sf_ind,
+                    normalize_obs(reference_observe(wf, sc.input_data)),
+                    "N3",
+                )
             biz_attributed = int(bool(set(independent_diffs) & set(n3_diffs)))
-            genuine_detected = int(n3_k == 1 and golden_same_fa == 0 and biz_attributed)
+            genuine_detected = int(n3_k == 1 and golden_same_fa == 0 and biz_attributed == 1)
             masked = int(1 - genuine_detected)
 
             safety_rows.append(
@@ -884,10 +920,10 @@ Lịch được chạy tuần tự đến lần phát hiện đầu tiên. Ngoà
                     "n3_diff_fields": ";".join(n3_diffs),
                     "golden_same_sched_n3_fa": golden_same_fa,
                     "biz_fault_attributed": biz_attributed,
-                    "independent_contract": kill_sched.mr_name if kill_sched else "",
+                    "independent_contract": kill_sched.mr_name if kill_sched is not None else "",
                     "independent_diff_fields": ";".join(independent_diffs),
-                    "independent_clock_seed": kill_sched.clock_seed if kill_sched else "",
-                    "independent_noise_seed": kill_noise_seed if kill_sched else "",
+                    "independent_clock_seed": kill_sched.clock_seed if kill_sched is not None else "",
+                    "independent_noise_seed": kill_noise_seed if kill_sched is not None else "",
                     "masked_by_n3": masked,
                 }
             )
@@ -954,7 +990,7 @@ Lịch được chạy tuần tự đến lần phát hiện đầu tiên. Ngoà
 ```
 ### Khối A.8 : Ghi Lũy Đẳng, Xuất 5 Bảng + 2 Đồ Thị, In Báo Cáo & CLI `main`
 
-#### 1. Trích đoạn code gốc ([exp/e4.py:L847-L950](../../../exp/e4.py#L847-L950))
+#### 1. Trích đoạn code gốc ([exp/e4.py:L873–L976](../../../exp/e4.py#L873-L976))
 
 
 ```python
@@ -1080,7 +1116,7 @@ if __name__ == "__main__":
 
 ### Khối B.1 (`exp/plots.py:`): Biểu Đồ Lưới 24 Ô Chính Tắc (`plot_e4_false_alarms`)
 
-#### 1. Trích đoạn code gốc ([exp/plots.py:L190-L286](../../../exp/plots.py#L190-L286))
+#### 1. Trích đoạn code gốc ([exp/plots.py:L190–L286](../../../exp/plots.py#L190-L286))
 
 
 ```python
@@ -1200,7 +1236,7 @@ def plot_e4_false_alarms(
 
 ### Khối B.2 (`exp/plots.py:`): Biểu Đồ Cắt Bỏ Từng Thành Phần Leave-One-Out (`plot_e4_component_ablation`)
 
-#### 1. Trích đoạn code gốc ([exp/plots.py:L288-L392](../../../exp/plots.py#L288-L392))
+#### 1. Trích đoạn code gốc ([exp/plots.py:L288–L392](../../../exp/plots.py#L288-L392))
 
 
 ```python

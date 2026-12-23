@@ -1,6 +1,16 @@
 # Chương 04: Bộ Chạy Baselines & Lịch Phân Lớp S1 (`base/__init__.py`, `base/baselines.py`, `gen/schedules.py`)
 
-> E2 dùng ground truth độc lập cho 36 mutant, giữ 34 có lỗi và loại hai trường hợp có lập luận tương đương. Năm cấu hình chính là MR, B1, B2, B4 và B5, cộng bốn cấu hình ablation. Log có 316 dòng. Kill rate dùng Exact McNemar ghép cặp. RTK chưa phát hiện dùng điểm phạt 301, được gọi rõ là runs_to_kill_penalized.
+## Đồng bộ theo code `426dbca`
+
+Trước chuẩn hóa, [`sut/inspection.py`](../../../sut/inspection.py) chụp trạng thái bền vững và kiểm tra hai chiều order–ledger, chủ thể, số tiền, trạng thái xác nhận và tham chiếu ID. ID sai kiểu và danh sách ID null được trả thành diff. [`mr/normalize.py`](../../../mr/normalize.py) giữ ID sai kiểu để comparator JSON phân biệt boolean với số. N3 vẫn gán nhãn ID trong từng quan sát sau lớp kiểm tra này.
+
+MR3 thử user khác trên ba thiết bị original/alt/other và so backend trước/sau. MR4 và hợp đồng IDEMP gọi hai `replay_effect()` liên tiếp rồi so trạng thái trước/sau với tham chiếu. Các checker kiểm tra kết thúc workflow. [`mut/independent_oracle.py`](../../../mut/independent_oracle.py) duyệt cả chuỗi hai và ba cut phân biệt. Oracle dùng đặc tả riêng và cùng một số helper chuẩn hóa/kiểm tra bền vững với MR.
+
+E2 dùng Exact McNemar theo cặp mutant, RTK chưa phát hiện nhận điểm phạt 301. E3 lấy trung bình theo seed cho từng mutant rồi ghép 34 cặp để kiểm định. Wilcoxon dùng SciPy `method="auto"`, A12 so mọi cặp chéo hai mẫu, bootstrap 5.000 lần lấy mẫu lại mutant. Holm hiệu chỉnh riêng từng họ chỉ số. Tỷ lệ, AUC và RTK được giữ nguyên độ chính xác đến lúc xuất bảng. Pipeline E3 ghi hai golden S2 ở seed đầu, tương ứng hai workflow; các dòng mutant qua 30 seed là đơn vị đánh giá khác với golden.
+
+Các số liệu trong bảng được đối chiếu với CSV hiện hành. Các đoạn mã có liên kết khoảng dòng được cập nhật theo nguồn hiện tại.
+
+> E2 dùng ground truth từ oracle đặc tả cài riêng cho 36 mutant, giữ 34 có lỗi và loại hai trường hợp có lập luận tương đương. Năm cấu hình chính là MR, B1, B2, B4 và B5, cộng bốn cấu hình ablation. Log có 316 dòng. Kill rate dùng Exact McNemar ghép cặp. RTK chưa phát hiện dùng điểm phạt 301, được gọi rõ là runs_to_kill_penalized.
 
 ---
 
@@ -42,7 +52,7 @@ flowchart TD
 | --- | --- | --- |
 
 
-### 1. Trích đoạn code gốc ([`base/__init__.py:L1-L19`](../../../base/__init__.py#L1-L19))
+### 1. Trích đoạn code gốc ([`base/__init__.py:L1–L19`](../../../base/__init__.py#L1-L19))
 
 
 ```python
@@ -83,20 +93,20 @@ Gói `base/` đóng vai trò tầng trung gian giữa tầng quan hệ biến h�
 
 | source | component | purpose |
 | --- | --- | --- |
-| [L1–L38](../../../base/baselines.py#L1-L38) | Imports và dữ liệu cấp mô-đun | Schema và cấu hình dùng bởi các hàm bên dưới. |
-| [L39–L60](../../../base/baselines.py#L39-L60) | `EvalOutcome` | Aggregated evaluation result for one (config, target) run under a fixed budget. |
-| [L63–L130](../../../base/baselines.py#L63-L130) | `execute_mr_schedule` | Execute a single ``InterruptionSchedule`` against ``MR1``..``MR5``. |
-| [L133–L181](../../../base/baselines.py#L133-L181) | `check_b1_end_to_end` | B1: Uninterrupted end-to-end execution compared against golden reference run. |
-| [L184–L267](../../../base/baselines.py#L184-L267) | `check_b2_dld_style` | B2: Data-Loss-Detector-style 2x neutral interruption on same user/device comparing surface UI. |
-| [L270–L396](../../../base/baselines.py#L270-L396) | `check_b5_interrupted_e2e_ref` | Interrupted E2E đối chiếu mô hình tham chiếu. |
-| [L399–L693](../../../base/baselines.py#L399-L693) | `evaluate_config_on_target` | Run ``config_name`` up to ``budget`` runs, stopping at the first kill. |
+| [L1–L39](../../../base/baselines.py#L1-L39) | Imports và dữ liệu cấp mô-đun | Schema và cấu hình dùng bởi các hàm bên dưới. |
+| [L40–L61](../../../base/baselines.py#L40-L61) | `EvalOutcome` | Aggregated evaluation result for one (config, target) run under a fixed budget. |
+| [L64–L131](../../../base/baselines.py#L64-L131) | `execute_mr_schedule` | Execute a single ``InterruptionSchedule`` against ``MR1``..``MR5``. |
+| [L134–L182](../../../base/baselines.py#L134-L182) | `check_b1_end_to_end` | B1: Uninterrupted end-to-end execution compared against golden reference run. |
+| [L185–L268](../../../base/baselines.py#L185-L268) | `check_b2_dld_style` | B2: Data-Loss-Detector-style 2x neutral interruption on same user/device comparing surface UI. |
+| [L271–L400](../../../base/baselines.py#L271-L400) | `check_b5_interrupted_e2e_ref` | Interrupted E2E đối chiếu mô hình tham chiếu. |
+| [L403–L697](../../../base/baselines.py#L403-L697) | `evaluate_config_on_target` | Run ``config_name`` up to ``budget`` runs, stopping at the first kill. |
 
 
 ---
 
 ### Khối B.1 : Imports & Bảng Cấu Hình Hoạt Động `CONFIG_ACTIVE_MRS`
 
-#### 1. Trích đoạn code gốc ([`baselines.py:L1-L36`](../../../base/baselines.py#L1-L36))
+#### 1. Trích đoạn code gốc ([`baselines.py:L1–L37`](../../../base/baselines.py#L1-L37))
 
 
 ```python
@@ -126,6 +136,7 @@ from mr.relations import (
     check_mr5,
     run_continuous,
 )
+from sut.inspection import check_persistent_invariants
 from sut.reference import reference_observe
 
 CONFIG_ACTIVE_MRS: dict[str, tuple[str, ...]] = {
@@ -154,7 +165,7 @@ Bảng `CONFIG_ACTIVE_MRS` thể hiện thiết kế **cắt bỏ từng thành 
 
 ### Khối B.2 : Cấu Trúc Kết Quả Tổng Hợp `EvalOutcome`
 
-#### 1. Trích đoạn code gốc ([`baselines.py:L39-L61`](../../../base/baselines.py#L39-L61))
+#### 1. Trích đoạn code gốc ([`baselines.py:L40–L62`](../../../base/baselines.py#L40-L62))
 
 
 ```python
@@ -202,7 +213,7 @@ Hai trường số nguyên ở `` trông gần giống nhau nhưng mang ngữ ng
 
 ### Khối B.3 : Bộ Điều Phối Lịch Đơn `execute_mr_schedule`
 
-#### 1. Trích đoạn code gốc ([`baselines.py:L63-L131`](../../../base/baselines.py#L63-L131))
+#### 1. Trích đoạn code gốc ([`baselines.py:L64–L132`](../../../base/baselines.py#L64-L132))
 
 
 ```python
@@ -285,14 +296,14 @@ def execute_mr_schedule(
 
 #### 3. Ý nghĩa Kỹ thuật
 
-* **Ca cơ sở 0 lần ngắt :** Nếu lịch truyền vào có `cut_chain` rỗng `` hoặc `n_interrupts == 0`, hàm chuyển về `check_mr2(..., [])` — tức so sánh hai lần chạy liên tục không ngắt trên cùng seed (bước quy nạp cơ sở $m = 0$ của `MR2`, được kiểm thử chuyên biệt trong `test_wave1_construct_validity.py:`).
+* **Ca cơ sở 0 lần ngắt :** Nếu lịch truyền vào có `cut_chain` rỗng `` hoặc `n_interrupts == 0`, hàm chuyển về `check_mr2(..., [])` — tức so sánh hai lần chạy liên tục không ngắt trên cùng seed (bước quy nạp cơ sở $m = 0$ của `MR2`, được kiểm tra trong bộ test hiện hành của MR và lịch chạy).
 * **Cổng chặn an toàn :** Nếu `sched.mr_name` mang tên lạ (ví dụ vô tình truyền `"B2"` vào `execute_mr_schedule`), hàm ném `ValueError` ngay lập tức thay vì âm thầm bỏ qua.
 
 ---
 
 ### Khối B.4 : Baseline `B1` — Kiểm Thử Đầu-Cuối Không Ngắt (`check_b1_end_to_end`)
 
-#### 1. Trích đoạn code gốc ([`baselines.py:L133-L181`](../../../base/baselines.py#L133-L181))
+#### 1. Trích đoạn code gốc ([`baselines.py:L134–L182`](../../../base/baselines.py#L134-L182))
 
 
 ```python
@@ -351,7 +362,7 @@ B1 chạy một quỹ đạo golden và một quỹ đạo target liên tục, r
 
 ### Khối B.5 : Baseline `B2` — Ngắt Trung Tính 2× Kiểu DLD Soi RAM UI (`check_b2_dld_style`)
 
-#### 1. Trích đoạn code gốc ([`baselines.py:L184-L397`](../../../base/baselines.py#L184-L397))
+#### 1. Trích đoạn code gốc ([`baselines.py:L185–L401`](../../../base/baselines.py#L185-L401))
 
 
 ```python
@@ -537,10 +548,13 @@ def check_b5_interrupted_e2e_ref(
                 save_ops=save_ops,
                 restore_ops=restore_ops,
             )
+        term_diffs = ["workflow_not_terminated"] if sut_curr.get_next_step() is not None else []
         sut_curr.finalize_resumed_session()
 
-        norm_post = normalize_obs(sut_curr.observe(), norm_level)
-        diffs = diff_normalized_obs(ref_norm, norm_post)
+        obs_curr = sut_curr.observe()
+        inv_diffs = check_persistent_invariants(workflow_id, backend, obs_curr)
+        norm_post = normalize_obs(obs_curr, norm_level)
+        diffs = sorted(set(diff_normalized_obs(ref_norm, norm_post) + inv_diffs + term_diffs))
         if diffs:
             return CheckResult(
                 killed=1,
@@ -577,7 +591,7 @@ B5 chủ động ngắt và khôi phục một đến ba lần tại các điể
 
 ### Khối B.6 : Hàm Điều Phối Dừng Sớm `evaluate_config_on_target`
 
-#### 1. Trích đoạn code gốc — Phần 1 & Nhánh `B1` ([`baselines.py:L399-L497`](../../../base/baselines.py#L399-L497))
+#### 1. Trích đoạn code gốc — Phần 1 & Nhánh `B1` ([`baselines.py:L403–L501`](../../../base/baselines.py#L403-L501))
 
 
 ```python
@@ -681,7 +695,7 @@ def evaluate_config_on_target(
         )
 
 ```
-#### 2. Trích đoạn code gốc — Nhánh `B2` & Nhánh `CONFIG_ACTIVE_MRS` ([`baselines.py:L498-L693`](../../../base/baselines.py#L498-L693))
+#### 2. Trích đoạn code gốc — Nhánh `B2` & Nhánh `CONFIG_ACTIVE_MRS` ([`baselines.py:L502–L697`](../../../base/baselines.py#L502-L697))
 
 
 ```python
@@ -918,7 +932,7 @@ Bộ điều phối hỗ trợ MR, B1, B2, B4 và B5. Mỗi phương pháp dừn
 
 ### Khối C.1 : Hằng Số Thứ Tự Chuẩn, `InterruptionSchedule` & `_ordered_relations`
 
-#### 1. Trích đoạn code gốc ([`schedules.py:L1-L39`](../../../gen/schedules.py#L1-L39))
+#### 1. Trích đoạn code gốc ([`schedules.py:L1–L39`](../../../gen/schedules.py#L1-L39))
 
 
 ```python
@@ -980,7 +994,7 @@ Tại sao `_CANONICAL_MR_ORDER` lại xếp **`MR3` và `MR4` đứng trước `
 
 ### Khối C.2 : Thuật Toán Xoay Vòng Phân Lớp `generate_s1_schedules`
 
-#### 1. Trích đoạn code gốc ([`schedules.py:L41-L116`](../../../gen/schedules.py#L41-L116))
+#### 1. Trích đoạn code gốc ([`schedules.py:L41–L116`](../../../gen/schedules.py#L41-L116))
 
 
 ```python
@@ -1121,7 +1135,7 @@ Bảng dưới đây đối chiếu **trực tiếp từng lượt sinh lịch t
 
 ### Khối C.3 (`` — Tham Chiếu Sang E3): Bộ Sinh Lịch Ngẫu Nhiên Đều `generate_s2_schedules`
 
-#### 1. Trích đoạn code gốc ([`schedules.py:L118-L272`](../../../gen/schedules.py#L118-L272))
+#### 1. Trích đoạn code gốc ([`schedules.py:L118–L272`](../../../gen/schedules.py#L118-L272))
 
 
 ```python

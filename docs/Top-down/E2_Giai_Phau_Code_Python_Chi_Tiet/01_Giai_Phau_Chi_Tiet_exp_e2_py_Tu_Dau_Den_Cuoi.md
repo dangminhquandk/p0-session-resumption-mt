@@ -1,6 +1,16 @@
 # Chương 01: Giải Phẫu Toàn Bộ `exp/e2.py` Từ Dòng 1 Đến Dòng 710
 
-> E2 dùng ground truth độc lập cho 36 mutant, giữ 34 có lỗi và loại hai trường hợp có lập luận tương đương. Năm cấu hình chính là MR, B1, B2, B4 và B5, cộng bốn cấu hình ablation. Log có 316 dòng. Kill rate dùng Exact McNemar ghép cặp. RTK chưa phát hiện dùng điểm phạt 301, được gọi rõ là runs_to_kill_penalized.
+## Đồng bộ theo code `426dbca`
+
+Trước chuẩn hóa, [`sut/inspection.py`](../../../sut/inspection.py) chụp trạng thái bền vững và kiểm tra hai chiều order–ledger, chủ thể, số tiền, trạng thái xác nhận và tham chiếu ID. ID sai kiểu và danh sách ID null được trả thành diff. [`mr/normalize.py`](../../../mr/normalize.py) giữ ID sai kiểu để comparator JSON phân biệt boolean với số. N3 vẫn gán nhãn ID trong từng quan sát sau lớp kiểm tra này.
+
+MR3 thử user khác trên ba thiết bị original/alt/other và so backend trước/sau. MR4 và hợp đồng IDEMP gọi hai `replay_effect()` liên tiếp rồi so trạng thái trước/sau với tham chiếu. Các checker kiểm tra kết thúc workflow. [`mut/independent_oracle.py`](../../../mut/independent_oracle.py) duyệt cả chuỗi hai và ba cut phân biệt. Oracle dùng đặc tả riêng và cùng một số helper chuẩn hóa/kiểm tra bền vững với MR.
+
+E2 dùng Exact McNemar theo cặp mutant, RTK chưa phát hiện nhận điểm phạt 301. E3 lấy trung bình theo seed cho từng mutant rồi ghép 34 cặp để kiểm định. Wilcoxon dùng SciPy `method="auto"`, A12 so mọi cặp chéo hai mẫu, bootstrap 5.000 lần lấy mẫu lại mutant. Holm hiệu chỉnh riêng từng họ chỉ số. Tỷ lệ, AUC và RTK được giữ nguyên độ chính xác đến lúc xuất bảng. Pipeline E3 ghi hai golden S2 ở seed đầu, tương ứng hai workflow; các dòng mutant qua 30 seed là đơn vị đánh giá khác với golden.
+
+Các số liệu trong bảng được đối chiếu với CSV hiện hành. Các đoạn mã có liên kết khoảng dòng được cập nhật theo nguồn hiện tại.
+
+> E2 dùng ground truth từ oracle đặc tả cài riêng cho 36 mutant, giữ 34 có lỗi và loại hai trường hợp có lập luận tương đương. Năm cấu hình chính là MR, B1, B2, B4 và B5, cộng bốn cấu hình ablation. Log có 316 dòng. Kill rate dùng Exact McNemar ghép cặp. RTK chưa phát hiện dùng điểm phạt 301, được gọi rõ là runs_to_kill_penalized.
 
 ---
 
@@ -21,7 +31,7 @@
 
 ## Khối 1 : Khai báo Docstring và Thư viện Import
 
-### 1. Trích đoạn code gốc ([e2.py:L1-L28](../../../exp/e2.py#L1-L28))
+### 1. Trích đoạn code gốc ([e2.py:L1–L28](../../../exp/e2.py#L1-L28))
 
 
 ```python
@@ -59,7 +69,7 @@ E2 hiện so MR với B1, B2, B4 và B5 trên 34 mutant được xác nhận đ�
 
 ## Khối 2 : Các Hằng Số Cấu Hình & 4 Schema Bảng CSV Đầu Tiên
 
-### 1. Trích đoạn code gốc ([e2.py:L29-L125](../../../exp/e2.py#L29-L125))
+### 1. Trích đoạn code gốc ([e2.py:L29–L125](../../../exp/e2.py#L29-L125))
 
 
 ```python
@@ -163,7 +173,7 @@ E2_LOCALIZATION_COLUMNS: tuple[str, ...] = (
 ```
 ## Khối 3 : Bản Đồ Định Vị Miền Lỗi Kỳ Vọng (`_EXPECTED_LOCALIZATION_SPEC`) & 2 Schema Bảng CSV Cuối
 
-### 1. Trích đoạn code gốc ([e2.py:L126-L191](../../../exp/e2.py#L126-L191))
+### 1. Trích đoạn code gốc ([e2.py:L126–L191](../../../exp/e2.py#L126-L191))
 
 
 ```python
@@ -236,7 +246,7 @@ E2_STATS_COLUMNS: tuple[str, ...] = (
 ```
 ## Khối 4 : Ba Hàm Phụ Trợ (`_load_config`, `_write_csv`, `_outcome_to_record`)
 
-### 1. Trích đoạn code gốc ([e2.py:L193-L237](../../../exp/e2.py#L193-L237))
+### 1. Trích đoạn code gốc ([e2.py:L193–L237](../../../exp/e2.py#L193-L237))
 
 
 ```python
@@ -303,7 +313,7 @@ Tổng cộng tạo thành đúng **`10 + 306 = 316` dòng `exp == "E2"`** trong
 
 ## Khối 5 : `run_e2` — Phần 1: Đọc Cấu Hình, Sinh Đầu Vào Đánh Giá & Kiểm Định 0 Báo Động Giả Trên Golden SUT
 
-### 1. Trích đoạn code gốc ([e2.py:L239-L291](../../../exp/e2.py#L239-L291))
+### 1. Trích đoạn code gốc ([e2.py:L239–L291](../../../exp/e2.py#L239-L291))
 
 
 ```python
@@ -377,7 +387,7 @@ def run_e2(
 
 ## Khối 6 : `run_e2` — Phần 2: Sàng Lọc `36 -> 34` Mutant & Vòng Lặp Đánh Giá `34 x 9`
 
-### 1. Trích đoạn code gốc ([e2.py:L292-L329](../../../exp/e2.py#L292-L329))
+### 1. Trích đoạn code gốc ([e2.py:L292–L329](../../../exp/e2.py#L292-L329))
 
 
 ```python
@@ -435,7 +445,7 @@ Các cấu hình được so trên cùng mutant và tập đầu vào sinh sẵn
 
 ## Khối 7 : `run_e2` — Phần 3: Tổng Hợp Bảng Toàn Cục (`e2_overall.csv`) & Bảng Theo Lớp Lỗi (`e2_by_class.csv`)
 
-### 1. Trích đoạn code gốc ([e2.py:L330-L417](../../../exp/e2.py#L330-L417))
+### 1. Trích đoạn code gốc ([e2.py:L330–L417](../../../exp/e2.py#L330-L417))
 
 
 ```python
@@ -530,7 +540,7 @@ Các cấu hình được so trên cùng mutant và tập đầu vào sinh sẵn
 ```
 ## Khối 8 : `run_e2` — Phần 4: Ma Trận Tiêu Diệt `34 x 5`, Đếm Pha Diệt Độc Quyền & Kiểm Định Định Vị Trường Lỗi
 
-### 1. Trích đoạn code gốc ([e2.py:L418-L490](../../../exp/e2.py#L418-L490))
+### 1. Trích đoạn code gốc ([e2.py:L418–L490](../../../exp/e2.py#L418-L490))
 
 
 ```python
@@ -610,7 +620,7 @@ Các cấu hình được so trên cùng mutant và tập đầu vào sinh sẵn
 ```
 ## Khối 9 : `run_e2` — Phần 5: Phân Tích Cắt Bỏ Từng Quan Hệ Biến Hình (`e2_mr_ablation.csv`)
 
-### 1. Trích đoạn code gốc ([e2.py:L491-L510](../../../exp/e2.py#L491-L510))
+### 1. Trích đoạn code gốc ([e2.py:L491–L510](../../../exp/e2.py#L491-L510))
 
 
 ```python
@@ -657,7 +667,7 @@ Cụ thể:
 
 ## Khối 10 : `run_e2` — Phần 6: Exact McNemar cho Kill Rate và Wilcoxon cho RTK, $\hat{A}_{12}$ & Hiệu Chỉnh Holm
 
-### 1. Trích đoạn code gốc ([e2.py:L511-L601](../../../exp/e2.py#L511-L601))
+### 1. Trích đoạn code gốc ([e2.py:L511–L601](../../../exp/e2.py#L511-L601))
 
 
 ```python
@@ -696,14 +706,14 @@ Cụ thể:
                 "mcnemar_b": mc_b,
                 "mcnemar_c": mc_c,
                 "wilcoxon_stat": round(w_stat, 4),
-                "p_value": round(mc_p, 8),
+                "p_value": round(mc_p, 8) if (mc_p == 0.0 or mc_p >= 1e-6) else float(f"{mc_p:.6e}"),
                 "a12": round(a12, 4),
                 "threshold_a12": a12_threshold,
                 "meets_a12_threshold": int(a12 >= a12_threshold),
             }
         )
     for entry, p_adj in zip(kr_entries, holm_step_down(kr_pvals)):
-        entry["p_value_holm"] = round(p_adj, 8)
+        entry["p_value_holm"] = round(p_adj, 8) if (p_adj == 0.0 or p_adj >= 1e-6) else float(f"{p_adj:.6e}")
         entry["significant_005"] = int(p_adj < 0.05)
         stats_rows.append(entry)
 
@@ -741,21 +751,21 @@ Cụ thể:
                 "mcnemar_b": "",
                 "mcnemar_c": "",
                 "wilcoxon_stat": round(stat, 4),
-                "p_value": round(p_val, 8),
+                "p_value": round(p_val, 8) if (p_val == 0.0 or p_val >= 1e-6) else float(f"{p_val:.6e}"),
                 "a12": round(a12, 4),
                 "threshold_a12": a12_threshold,
                 "meets_a12_threshold": int(a12 >= a12_threshold),
             }
         )
     for entry, p_adj in zip(rtk_entries, holm_step_down(rtk_pvals)):
-        entry["p_value_holm"] = round(p_adj, 8)
+        entry["p_value_holm"] = round(p_adj, 8) if (p_adj == 0.0 or p_adj >= 1e-6) else float(f"{p_adj:.6e}")
         entry["significant_005"] = int(p_adj < 0.05)
         stats_rows.append(entry)
 
 ```
 ## Khối 11 : `run_e2` — Phần 7: Ghi Lũy Đẳng CSV, Xuất Biểu Đồ & Trả Về Kết Quả
 
-### 1. Trích đoạn code gốc ([e2.py:L602-L661](../../../exp/e2.py#L602-L661))
+### 1. Trích đoạn code gốc ([e2.py:L602–L661](../../../exp/e2.py#L602-L661))
 
 
 ```python
@@ -822,7 +832,7 @@ Cụ thể:
 ```
 ## Khối 12 : In Báo Cáo Terminal (`_print_summary`) & Điểm Vào CLI (`main`)
 
-### 1. Trích đoạn code gốc ([e2.py:L663-L710](../../../exp/e2.py#L663-L710))
+### 1. Trích đoạn code gốc ([e2.py:L663–L710](../../../exp/e2.py#L663-L710))
 
 
 ```python

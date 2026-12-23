@@ -1,6 +1,16 @@
 # Chương 02: Kho Đột Biến Không Xâm Lấn — Giải Phẫu `mut/__init__.py`, `mut/registry.py`, `mut/operators.py` & `mut/patterns.py`
 
-> E2 dùng ground truth độc lập cho 36 mutant, giữ 34 có lỗi và loại hai trường hợp có lập luận tương đương. Năm cấu hình chính là MR, B1, B2, B4 và B5, cộng bốn cấu hình ablation. Log có 316 dòng. Kill rate dùng Exact McNemar ghép cặp. RTK chưa phát hiện dùng điểm phạt 301, được gọi rõ là runs_to_kill_penalized.
+## Đồng bộ theo code `426dbca`
+
+Trước chuẩn hóa, [`sut/inspection.py`](../../../sut/inspection.py) chụp trạng thái bền vững và kiểm tra hai chiều order–ledger, chủ thể, số tiền, trạng thái xác nhận và tham chiếu ID. ID sai kiểu và danh sách ID null được trả thành diff. [`mr/normalize.py`](../../../mr/normalize.py) giữ ID sai kiểu để comparator JSON phân biệt boolean với số. N3 vẫn gán nhãn ID trong từng quan sát sau lớp kiểm tra này.
+
+MR3 thử user khác trên ba thiết bị original/alt/other và so backend trước/sau. MR4 và hợp đồng IDEMP gọi hai `replay_effect()` liên tiếp rồi so trạng thái trước/sau với tham chiếu. Các checker kiểm tra kết thúc workflow. [`mut/independent_oracle.py`](../../../mut/independent_oracle.py) duyệt cả chuỗi hai và ba cut phân biệt. Oracle dùng đặc tả riêng và cùng một số helper chuẩn hóa/kiểm tra bền vững với MR.
+
+E2 dùng Exact McNemar theo cặp mutant, RTK chưa phát hiện nhận điểm phạt 301. E3 lấy trung bình theo seed cho từng mutant rồi ghép 34 cặp để kiểm định. Wilcoxon dùng SciPy `method="auto"`, A12 so mọi cặp chéo hai mẫu, bootstrap 5.000 lần lấy mẫu lại mutant. Holm hiệu chỉnh riêng từng họ chỉ số. Tỷ lệ, AUC và RTK được giữ nguyên độ chính xác đến lúc xuất bảng. Pipeline E3 ghi hai golden S2 ở seed đầu, tương ứng hai workflow; các dòng mutant qua 30 seed là đơn vị đánh giá khác với golden.
+
+Các số liệu trong bảng được đối chiếu với CSV hiện hành. Các đoạn mã có liên kết khoảng dòng được cập nhật theo nguồn hiện tại.
+
+> E2 dùng ground truth từ oracle đặc tả cài riêng cho 36 mutant, giữ 34 có lỗi và loại hai trường hợp có lập luận tương đương. Năm cấu hình chính là MR, B1, B2, B4 và B5, cộng bốn cấu hình ablation. Log có 316 dòng. Kill rate dùng Exact McNemar ghép cặp. RTK chưa phát hiện dùng điểm phạt 301, được gọi rõ là runs_to_kill_penalized.
 
 ---
 
@@ -26,7 +36,7 @@
 
 ## Khối 1 (`mut/__init__.py: `): Cổng Xuất Công Khai Của Gói `mut`
 
-### 1. Trích đoạn code gốc ([mut/\_\_init\_\_.py:L1-L24](../../../mut/__init__.py#L1-L24))
+### 1. Trích đoạn code gốc ([mut/\_\_init\_\_.py:L1–L24](../../../mut/__init__.py#L1-L24))
 
 
 ```python
@@ -68,7 +78,7 @@ __all__ = [
 
 ## Khối 2 (`mut/registry.py: `): Danh Mục 8 Lớp Lỗi & Đặc Tả `MutantSpec`
 
-### 1. Trích đoạn code gốc ([mut/registry.py:L1-L33](../../../mut/registry.py#L1-L33))
+### 1. Trích đoạn code gốc ([mut/registry.py:L1–L33](../../../mut/registry.py#L1-L33))
 
 
 ```python
@@ -109,7 +119,7 @@ class MutantSpec:
 ### 2. Giải phẫu Cú pháp Python
 
 * **Tái sử dụng bí danh kiểu từ `mr.relations` :**
-  Trong [`mr/relations.py:L1–L995`](../../../mr/relations.py#L1-L995), hai kiểu hàm nhà máy đã được định nghĩa sẵn:
+  Trong [`mr/relations.py:L1–L1038`](../../../mr/relations.py#L1-L1038), hai kiểu hàm nhà máy đã được định nghĩa sẵn:
   * `BackendFactory = Callable[[str, dict[str, Any], FakeClock], Any]`
   * `SessionFactory = Callable[[str, Any, FakeClock, str, str, int], WorkflowSUT]`
 * **`@dataclass(frozen=True)` :** Biến mỗi `MutantSpec` thành hồ sơ chỉ đọc hoàn toàn — đảm bảo không một vòng lặp thực nghiệm nào ở E2, E3 hay E4 có thể vô tình sửa đổi `mutant_id`, `fault_class`, hay `make_factories` giữa chừng.
@@ -124,7 +134,7 @@ class MutantSpec:
 
 ## Khối 3 (`mut/operators.py: `): Cơ Chế Tiêm Lớp Con Không Xâm Lấn (`_make_session_wrapper_factories`)
 
-### 1. Trích đoạn code gốc ([mut/operators.py:L1-L54](../../../mut/operators.py#L1-L54))
+### 1. Trích đoạn code gốc ([mut/operators.py:L1–L54](../../../mut/operators.py#L1-L54))
 
 
 ```python
@@ -201,7 +211,7 @@ SUT được bọc bằng subclass hoặc proxy khi cấy lỗi và nhiễu. B�
 
 ## Khối 4 (`mut/operators.py: `): Lớp Lỗi 1 — Mất Dữ Liệu (`data_loss`: `M01`, `M02`, `M03` & Ứng Viên Tương Đương `_M02AEqWorkflowA`)
 
-### 1. Trích đoạn code gốc ([mut/operators.py:L56-L111](../../../mut/operators.py#L56-L111))
+### 1. Trích đoạn code gốc ([mut/operators.py:L56–L111](../../../mut/operators.py#L56-L111))
 
 
 ```python
@@ -281,7 +291,7 @@ class _M03BWorkflowB(WorkflowB):
 
 ## Khối 5 (`mut/operators.py: `): Lớp Lỗi 2 — Định Danh & Quyền Sở Hữu (`identity`: `M04`, `M05`, `M06`)
 
-### 1. Trích đoạn code gốc ([mut/operators.py:L113-L164](../../../mut/operators.py#L113-L164))
+### 1. Trích đoạn code gốc ([mut/operators.py:L113–L164](../../../mut/operators.py#L113-L164))
 
 
 ```python
@@ -356,7 +366,7 @@ Nhìn vào [`tables/e2_by_class.csv`](../../../tables/e2_by_class.csv) dòng `id
 
 ## Khối 6 (`mut/operators.py: `): Lớp Lỗi 3 — Lệch Bước & Hậu Kiểm Sau Khôi Phục (`step_offset`: `M07`–`M10`)
 
-### 1. Trích đoạn code gốc ([mut/operators.py:L166-L212](../../../mut/operators.py#L166-L212))
+### 1. Trích đoạn code gốc ([mut/operators.py:L166–L212](../../../mut/operators.py#L166-L212))
 
 
 ```python
@@ -424,7 +434,7 @@ class _M10AWorkflowA(WorkflowA):
 
 ## Khối 7 (`mut/operators.py: `): Lớp Lỗi 4 — Bội Số Tác Động & Bộ Lưu Trữ Không Khử Trùng (`multiplicity`: `M11`, `M12`, `M13`)
 
-### 1. Trích đoạn code gốc ([mut/operators.py:L214-L309](../../../mut/operators.py#L214-L309))
+### 1. Trích đoạn code gốc ([mut/operators.py:L214–L309](../../../mut/operators.py#L214-L309))
 
 
 ```python
@@ -542,7 +552,7 @@ class _M13BWorkflowB(WorkflowB):
 
 ## Khối 8 (`mut/operators.py: `): Lớp Lỗi 5 — Phụ Thuộc Dữ Liệu & Tính Liên Kết (`dependency_connectivity`: `M14`, `M15`, `M16`)
 
-### 1. Trích đoạn code gốc ([mut/operators.py:L311-L362](../../../mut/operators.py#L311-L362))
+### 1. Trích đoạn code gốc ([mut/operators.py:L311–L362](../../../mut/operators.py#L311-L362))
 
 
 ```python
@@ -611,13 +621,13 @@ Cả 3 mutant nhóm 5 đều đánh bại `B2` (`B2 = 0/3`):
 * **`M16_B`:** Khi `save` tại điểm cắt `pre-effect` (`cut_k == 2`), hàm lưu lỡ tay ghi sớm một bản ghi giữ chỗ mồ côi `orphan_...` trị giá `0.0` vào bảng SQLite `orders`. Giao diện bề mặt `observe_surface_ui` không đọc bảng SQLite nên `B2` mù tịt; **`MR1`** kiểm tra toàn bộ trạng thái sổ cái `observe` và bắt ngay `ledger_count;ledger_entry_ids;order_id`!
 * **`M15_A` (Lỗi Giải Tuần Tự Phụ Thuộc Thứ Tự Khóa JSON):**
   * Mặc định, `WorkflowA._build_boundary_dict` tạo khóa theo thứ tự `("I", "D", "P", "R")` $\to$ `keys.index("D") = 1 < keys.index("P") = 2`. Vì vậy cả `B1, B2, B4, B5` lẫn `MR1, MR2, MR3, MR4` đều **không bao giờ kích hoạt lỗi này**!
-  * Trong thực tế phân tán (NoSQL/JSON parser bằng Go, Rust, Java `HashMap`), thứ tự khóa JSON khi truyền qua mạng không được đảm bảo. Quan hệ **`MR5`** chủ động hoán vị thứ tự thành phần thành `("R", "P", "I", "D")` thông qua hàm `reorder_boundary_snapshot` ([mr/relations.py:L870–L884](../../../mr/relations.py#L870-L884)), làm `keys.index("P") = 1 < keys.index("D") = 3`, kích hoạt lỗi khóa sớm làm mất `self.email = ""` $\to$ **`MR5` là quan hệ duy nhất bắt được `M15_A`**!
+  * Trong thực tế phân tán (NoSQL/JSON parser bằng Go, Rust, Java `HashMap`), thứ tự khóa JSON khi truyền qua mạng không được đảm bảo. Quan hệ **`MR5`** chủ động hoán vị thứ tự thành phần thành `("R", "P", "I", "D")` thông qua hàm `reorder_boundary_snapshot` ([mr/relations.py:L910–L924](../../../mr/relations.py#L910-L924)), làm `keys.index("P") = 1 < keys.index("D") = 3`, kích hoạt lỗi khóa sớm làm mất `self.email = ""` $\to$ **`MR5` là quan hệ duy nhất bắt được `M15_A`**!
 
 ---
 
 ## Khối 9 (`mut/operators.py: `): Lớp Lỗi 6 — Phụ Thuộc Điều Khiển (`control_dependence`: `M17`)
 
-### 1. Trích đoạn code gốc ([mut/operators.py:L364-L375](../../../mut/operators.py#L364-L375))
+### 1. Trích đoạn code gốc ([mut/operators.py:L364–L375](../../../mut/operators.py#L364-L375))
 
 
 ```python
@@ -646,7 +656,7 @@ Trong `WorkflowA.get_next_step` ([sut/workflow_a.py:L93–L419](../../../sut/wor
 
 ## Khối 10 (`mut/operators.py: `): Lớp Lỗi 7 — Schema, Hết Hạn Phiên & Tính Nguyên Tử (`schema_expiry_atomicity`: `M18`–`M21` & Ứng Viên Tương Đương `_M18BEqWorkflowB`)
 
-### 1. Trích đoạn code gốc ([mut/operators.py:L377-L457](../../../mut/operators.py#L377-L457))
+### 1. Trích đoạn code gốc ([mut/operators.py:L377–L457](../../../mut/operators.py#L377-L457))
 
 
 ```python
@@ -749,7 +759,7 @@ class _M21AWorkflowA(WorkflowA):
 
 ## Khối 11 (`mut/operators.py: `): Hàm Đăng Ký 30 Mutant Sinh Tự Động (`build_generated_mutants`)
 
-### 1. Trích đoạn code gốc ([mut/operators.py:L459-L734](../../../mut/operators.py#L459-L734))
+### 1. Trích đoạn code gốc ([mut/operators.py:L459–L734](../../../mut/operators.py#L459-L734))
 
 
 ```python
@@ -1048,7 +1058,7 @@ Hàm `build_generated_mutants` trả về danh sách mới gồm đúng **30 `Mu
 
 ## Khối 12 (`mut/patterns.py: `): 6 Lớp Con Mẫu Lỗi Thực Tế (`_P01WorkflowA` $\to$ `_P06WorkflowB`)
 
-### 1. Trích đoạn code gốc ([mut/patterns.py:L1-L96](../../../mut/patterns.py#L1-L96))
+### 1. Trích đoạn code gốc ([mut/patterns.py:L1–L96](../../../mut/patterns.py#L1-L96))
 
 
 ```python
@@ -1154,7 +1164,7 @@ P01–P06 là pattern-inspired mutants, chưa phải các commit lỗi sản ph�
 
 ## Khối 13 (`mut/patterns.py: `): Hàm Đăng Ký 6 Mutant Mẫu Thực Tế (`build_pattern_mutants`)
 
-### 1. Trích đoạn code gốc ([mut/patterns.py:L98-L155](../../../mut/patterns.py#L98-L155))
+### 1. Trích đoạn code gốc ([mut/patterns.py:L98–L155](../../../mut/patterns.py#L98-L155))
 
 
 ```python
