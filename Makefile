@@ -73,7 +73,7 @@ package: paper supplementary
 	cp -f paper/paper.pdf ../P0_Boundary_State_MT_CCIS_8pages.pdf
 	cp -f paper/supplementary.pdf ../P0_Supplementary_Material.pdf
 	rm -f ../p0-session-resumption-mt-submission.zip
-	cd .. && zip -r p0-session-resumption-mt-submission.zip "$(REPO_NAME)" -x "$(REPO_NAME)/.git/*" "$(REPO_NAME)/.venv/*" "*/.venv/*" "*/__pycache__/*" "$(REPO_NAME)/.pytest_cache/*" "*.pyc" "*.DS_Store" "$(REPO_NAME)/paper/new_paper.pdf" "$(REPO_NAME)/docs/Bottom-up/*" "$(REPO_NAME)/docs/Top-down/*" "$(REPO_NAME)/docs/Audit_New_Findings_2026-12-22.md" "$(REPO_NAME)/paper/*.aux" "$(REPO_NAME)/paper/*.log" "$(REPO_NAME)/paper/*.blg" "$(REPO_NAME)/paper/*.bbl" "$(REPO_NAME)/paper/*.out" "$(REPO_NAME)/paper/*.toc" "$(REPO_NAME)/paper/*.synctex.gz" >/dev/null
+	cd .. && zip -r p0-session-resumption-mt-submission.zip "$(REPO_NAME)" -x "$(REPO_NAME)/.git/*" "$(REPO_NAME)/.venv/*" "*/.venv/*" "*/__pycache__/*" "$(REPO_NAME)/.pytest_cache/*" "*.pyc" "*.DS_Store" "$(REPO_NAME)/paper/new_paper.pdf" "$(REPO_NAME)/docs/Bottom-up/*" "$(REPO_NAME)/docs/Top-down/*" "$(REPO_NAME)/docs/Audit_New_Findings_2026-12-22.md" "$(REPO_NAME)/docs/Nhanxet2026.12.24.docx" "$(REPO_NAME)/paper/*.aux" "$(REPO_NAME)/paper/*.log" "$(REPO_NAME)/paper/*.blg" "$(REPO_NAME)/paper/*.bbl" "$(REPO_NAME)/paper/*.out" "$(REPO_NAME)/paper/*.toc" "$(REPO_NAME)/paper/*.synctex.gz" >/dev/null
 	@echo "[package] Synchronized PDFs and clean submission ZIP created."
 
 spec:
